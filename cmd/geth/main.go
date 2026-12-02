@@ -60,6 +60,8 @@ var (
 		utils.OverrideAmsterdam,
 		utils.OverrideBPO1,
 		utils.OverrideBPO2,
+		utils.OverrideBaseFeeTreasuryTime,
+		utils.OverrideBaseFeeTreasury,
 		utils.OverrideGenesisFlag,
 		utils.TxPoolLocalsFlag,
 		utils.TxPoolNoLocalsFlag,

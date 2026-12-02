@@ -274,16 +274,34 @@ func (e *GenesisMismatchError) Error() string {
 
 // ChainOverrides contains the changes to chain config.
 type ChainOverrides struct {
-	OverrideOsaka     *uint64
-	OverrideAmsterdam *uint64
-	OverrideBPO1      *uint64
-	OverrideBPO2      *uint64
+	OverrideOsaka               *uint64
+	OverrideAmsterdam           *uint64
+	OverrideBPO1                *uint64
+	OverrideBPO2                *uint64
+	OverrideBaseFeeTreasuryTime *uint64
+	OverrideBaseFeeTreasury     *common.Address
+}
+
+func (o *ChainOverrides) validate() error {
+	if o == nil {
+		return nil
+	}
+	if (o.OverrideBaseFeeTreasuryTime == nil) != (o.OverrideBaseFeeTreasury == nil) {
+		return errors.New("base fee treasury overrides must specify both timestamp and address")
+	}
+	if o.OverrideBaseFeeTreasury != nil && *o.OverrideBaseFeeTreasury == (common.Address{}) {
+		return errors.New("base fee treasury override address cannot be zero")
+	}
+	return nil
 }
 
 // apply applies the chain overrides on the supplied chain config.
 func (o *ChainOverrides) apply(cfg *params.ChainConfig) error {
 	if o == nil || cfg == nil {
 		return nil
+	}
+	if err := o.validate(); err != nil {
+		return err
 	}
 	if o.OverrideOsaka != nil {
 		cfg.OsakaTime = o.OverrideOsaka
@@ -296,6 +314,10 @@ func (o *ChainOverrides) apply(cfg *params.ChainConfig) error {
 	}
 	if o.OverrideBPO2 != nil {
 		cfg.BPO2Time = o.OverrideBPO2
+	}
+	if o.OverrideBaseFeeTreasuryTime != nil {
+		cfg.BaseFeeTreasuryTime = o.OverrideBaseFeeTreasuryTime
+		cfg.BaseFeeTreasury = *o.OverrideBaseFeeTreasury
 	}
 	return cfg.CheckConfigForkOrder()
 }
@@ -389,6 +411,11 @@ func SetupGenesisBlockWithOverride(db ethdb.Database, triedb *triedb.Database, g
 		return nil, common.Hash{}, nil, errors.New("missing head header")
 	}
 	newCfg := genesis.chainConfigOrDefault(ghash, storedCfg)
+	// Private networks without a supplied genesis return storedCfg directly.
+	// Apply overrides to a separate struct so compatibility and persistence
+	// compare against the original database configuration, not a mutated alias.
+	configCopy := *newCfg
+	newCfg = &configCopy
 	if err := overrides.apply(newCfg); err != nil {
 		return nil, common.Hash{}, nil, err
 	}
@@ -400,7 +427,21 @@ func SetupGenesisBlockWithOverride(db ethdb.Database, triedb *triedb.Database, g
 
 	// TODO(rjl493456442) better to define the comparator of chain config
 	// and short circuit if the chain config is not changed.
+	if storedCfg.MinBaseFee != newCfg.MinBaseFee {
+		return nil, ghash, nil, errors.New("cannot change genesis-pinned minimum base fee")
+	}
 	compatErr := storedCfg.CheckCompatible(newCfg, head.Number.Uint64(), head.Time)
+	treasuryTimeChanged := (storedCfg.BaseFeeTreasuryTime == nil) != (newCfg.BaseFeeTreasuryTime == nil)
+	if storedCfg.BaseFeeTreasuryTime != nil && newCfg.BaseFeeTreasuryTime != nil {
+		treasuryTimeChanged = *storedCfg.BaseFeeTreasuryTime != *newCfg.BaseFeeTreasuryTime
+	}
+	if (treasuryTimeChanged || storedCfg.BaseFeeTreasury != newCfg.BaseFeeTreasury) &&
+		(storedCfg.IsBaseFeeTreasury(head.Number, head.Time) || newCfg.IsBaseFeeTreasury(head.Number, head.Time)) {
+		// This custom state-root rule must never trigger the ordinary automatic
+		// fork rewind path. Recovery after activation needs an explicit operator
+		// procedure, not a startup flag that rewrites canonical history.
+		return nil, ghash, nil, errors.New("cannot change activated base fee treasury rule; explicit recovery required")
+	}
 	if compatErr != nil && ((head.Number.Uint64() != 0 && compatErr.RewindToBlock != 0) || (head.Time != 0 && compatErr.RewindToTime != 0)) {
 		return newCfg, ghash, compatErr, nil
 	}
@@ -568,6 +609,9 @@ func (g *Genesis) Commit(db ethdb.Database, triedb *triedb.Database, tracer *tra
 	}
 	if err := config.CheckConfigForkOrder(); err != nil {
 		return nil, err
+	}
+	if config.MinBaseFee != 0 && (!config.IsLondon(common.Big0) || g.BaseFee == nil || g.BaseFee.Cmp(new(big.Int).SetUint64(config.MinBaseFee)) < 0) {
+		return nil, errors.New("minimum base fee requires London at genesis and an explicit genesis base fee at or above the floor")
 	}
 	if config.Clique != nil && len(g.ExtraData) < 32+crypto.SignatureLength {
 		return nil, errors.New("can't start clique chain without signers")

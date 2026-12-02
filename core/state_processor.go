@@ -59,6 +59,32 @@ func (p *StateProcessor) chainConfig() *params.ChainConfig {
 	return p.chain.Config()
 }
 
+// CreditBaseFeeTreasury applies the post-London base-fee settlement rule. The
+// amount is derived from actual gas used (after refunds), while blob fees remain
+// governed by their existing burn rule.
+func CreditBaseFeeTreasury(config *params.ChainConfig, header *types.Header, statedb vm.StateDB, gasUsed uint64) error {
+	if err := config.ValidateBaseFeeTreasury(); err != nil {
+		return err
+	}
+	if !config.IsBaseFeeTreasury(header.Number, header.Time) || gasUsed == 0 {
+		return nil
+	}
+	if header.BaseFee == nil {
+		return fmt.Errorf("base fee treasury activated without block base fee")
+	}
+	amount := new(big.Int).Mul(header.BaseFee, new(big.Int).SetUint64(gasUsed))
+	credit, overflow := uint256.FromBig(amount)
+	if overflow {
+		return fmt.Errorf("base fee treasury credit overflows uint256")
+	}
+	balance := statedb.GetBalance(config.BaseFeeTreasury).ToBig()
+	if new(big.Int).Add(balance, credit.ToBig()).BitLen() > 256 {
+		return fmt.Errorf("base fee treasury balance overflows uint256")
+	}
+	statedb.AddBalance(config.BaseFeeTreasury, credit, tracing.BalanceIncreaseRewardTransactionFee)
+	return nil
+}
+
 // Process processes the state changes according to the Ethereum rules by running
 // the transaction messages using the statedb and applying any rewards to both
 // the processor (coinbase) and any included uncles.
@@ -138,7 +164,7 @@ func (p *StateProcessor) Process(ctx context.Context, block *types.Block, stated
 		allLogs = append(allLogs, receipt.Logs...)
 		blockAccessList.Merge(bal)
 	}
-	requests, bal, err := PostExecution(ctx, config, block.Number(), block.Time(), allLogs, block.Withdrawals(), evm, uint32(len(block.Transactions())+1))
+	requests, bal, err := PostExecution(ctx, config, block.Number(), block.Time(), allLogs, block.Withdrawals(), evm, uint32(len(block.Transactions())+1), gp.CumulativeUsed())
 	if err != nil {
 		return nil, err
 	}
@@ -194,10 +220,10 @@ func PreExecution(ctx context.Context, beaconRoot *common.Hash, parent *types.He
 	return blockAccessList
 }
 
-// PostExecution processes the withdrawals and then the post-execution system
-// calls when Prague is enabled. If Prague is not activated, it returns null
-// requests to differentiate from empty requests.
-func PostExecution(ctx context.Context, config *params.ChainConfig, number *big.Int, time uint64, allLogs []*types.Log, withdrawals types.Withdrawals, evm *vm.EVM, blockAccessIndex uint32) (requests [][]byte, blockAccessList *bal.ConstructionBlockAccessList, err error) {
+// PostExecution settles the treasury from paidGas, processes withdrawals and
+// runs post-execution system calls. Before Prague, it returns nil requests to
+// distinguish them from empty requests.
+func PostExecution(ctx context.Context, config *params.ChainConfig, number *big.Int, time uint64, allLogs []*types.Log, withdrawals types.Withdrawals, evm *vm.EVM, blockAccessIndex uint32, paidGas uint64) (requests [][]byte, blockAccessList *bal.ConstructionBlockAccessList, err error) {
 	_, _, spanEnd := telemetry.StartSpan(ctx, "core.postExecution")
 	defer spanEnd(&err)
 
@@ -205,6 +231,22 @@ func PostExecution(ctx context.Context, config *params.ChainConfig, number *big.
 		blockAccessList = bal.NewConstructionBlockAccessList()
 	}
 	rules := config.Rules(number, true, time) // IsMerge is always true
+
+	// Settle the base fee before withdrawals and any post-execution calls.
+	// Use receipt gas (what senders actually paid), not the block gas limit
+	// accounting introduced by EIP-8037.
+	trackTreasury := rules.IsAmsterdam && paidGas != 0 && config.IsBaseFeeTreasury(number, time)
+	if trackTreasury {
+		evm.StateDB.Prepare(rules, common.Address{}, common.Address{}, nil, nil, nil)
+		evm.StateDB.SetTxContext(common.Hash{}, 0, blockAccessIndex)
+	}
+	header := &types.Header{Number: number, Time: time, BaseFee: evm.Context.BaseFee}
+	if err := CreditBaseFeeTreasury(config, header, evm.StateDB, paidGas); err != nil {
+		return nil, nil, fmt.Errorf("could not settle base fee treasury: %w", err)
+	}
+	if trackTreasury {
+		blockAccessList.Merge(evm.StateDB.Finalise(rules))
+	}
 
 	// Withdrawals are applied before the system calls
 	if rules.IsShanghai {

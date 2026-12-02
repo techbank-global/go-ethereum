@@ -253,6 +253,22 @@ func makeFullNode(ctx *cli.Context) *node.Node {
 		v := ctx.Uint64(utils.OverrideBPO2.Name)
 		cfg.Eth.OverrideBPO2 = &v
 	}
+	if ctx.IsSet(utils.OverrideBaseFeeTreasuryTime.Name) || ctx.IsSet(utils.OverrideBaseFeeTreasury.Name) {
+		if !ctx.IsSet(utils.OverrideBaseFeeTreasuryTime.Name) || !ctx.IsSet(utils.OverrideBaseFeeTreasury.Name) {
+			utils.Fatalf("%s and %s must be supplied together", utils.OverrideBaseFeeTreasuryTime.Name, utils.OverrideBaseFeeTreasury.Name)
+		}
+		v := ctx.Uint64(utils.OverrideBaseFeeTreasuryTime.Name)
+		address := ctx.String(utils.OverrideBaseFeeTreasury.Name)
+		if !common.IsHexAddress(address) {
+			utils.Fatalf("invalid %s address: %s", utils.OverrideBaseFeeTreasury.Name, address)
+		}
+		a := common.HexToAddress(address)
+		if a == (common.Address{}) {
+			utils.Fatalf("%s address cannot be zero", utils.OverrideBaseFeeTreasury.Name)
+		}
+		cfg.Eth.OverrideBaseFeeTreasuryTime = &v
+		cfg.Eth.OverrideBaseFeeTreasury = &a
+	}
 
 	// Start metrics export if enabled.
 	utils.SetupMetrics(&cfg.Metrics)

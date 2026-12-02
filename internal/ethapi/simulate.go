@@ -504,7 +504,12 @@ func (sim *simulator) processBlock(ctx context.Context, block *simBlock, header,
 		blockBody.Withdrawals = *block.BlockOverrides.Withdrawals
 	}
 	// Process the withdrawals and EIP-7685 requests
-	requests, bal, err := core.PostExecution(ctx, sim.chainConfig, header.Number, header.Time, allLogs, blockBody.Withdrawals, evm, uint32(len(block.Calls)+1))
+	// Unvalidated calls can execute without paying base fees.
+	var paidGas uint64
+	if sim.validate {
+		paidGas = gp.CumulativeUsed()
+	}
+	requests, bal, err := core.PostExecution(ctx, sim.chainConfig, header.Number, header.Time, allLogs, blockBody.Withdrawals, evm, uint32(len(block.Calls)+1), paidGas)
 	if err != nil {
 		return nil, nil, nil, err
 	}

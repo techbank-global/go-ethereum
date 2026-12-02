@@ -340,6 +340,14 @@ type ChainConfig struct {
 
 	PBTTime *uint64 `json:"binaryTrieTime,omitempty"` // EIP-8297 partitioned binary tree switch time (nil = no fork, 0 = already on the tree)
 
+	// MinBaseFee is an opt-in, genesis-pinned London base fee floor in wei.
+	MinBaseFee uint64 `json:"minBaseFee,omitempty"`
+
+	// BaseFeeTreasuryTime activates redirecting execution base fees to
+	// BaseFeeTreasury. Both fields must be configured together.
+	BaseFeeTreasuryTime *uint64        `json:"baseFeeTreasuryTime,omitempty"`
+	BaseFeeTreasury     common.Address `json:"baseFeeTreasury,omitempty"`
+
 	// TerminalTotalDifficulty is the amount of total difficulty reached by
 	// the network that triggers the consensus upgrade.
 	TerminalTotalDifficulty *big.Int `json:"terminalTotalDifficulty,omitempty"`
@@ -777,6 +785,20 @@ func (c *ChainConfig) IsPBT(num *big.Int, time uint64) bool {
 	return c.IsLondon(num) && isTimestampForked(c.PBTTime, time)
 }
 
+// IsBaseFeeTreasury reports whether execution base fees are credited to the
+// configured treasury at the given block timestamp.
+func (c *ChainConfig) IsBaseFeeTreasury(num *big.Int, time uint64) bool {
+	return c.IsLondon(num) && c.BaseFeeTreasuryTime != nil && time >= *c.BaseFeeTreasuryTime
+}
+
+// ValidateBaseFeeTreasury validates the paired base-fee treasury settings.
+func (c *ChainConfig) ValidateBaseFeeTreasury() error {
+	if (c.BaseFeeTreasuryTime == nil) != (c.BaseFeeTreasury == (common.Address{})) {
+		return errors.New("base fee treasury timestamp and address must be configured together")
+	}
+	return nil
+}
+
 // CheckCompatible checks whether scheduled fork transitions have been imported
 // with a mismatching chain configuration.
 func (c *ChainConfig) CheckCompatible(newcfg *ChainConfig, height uint64, time uint64) *ConfigCompatError {
@@ -805,6 +827,9 @@ func (c *ChainConfig) CheckCompatible(newcfg *ChainConfig, height uint64, time u
 // CheckConfigForkOrder checks that we don't "skip" any forks, geth isn't pluggable enough
 // to guarantee that forks can be implemented in a different order than on official networks
 func (c *ChainConfig) CheckConfigForkOrder() error {
+	if err := c.ValidateBaseFeeTreasury(); err != nil {
+		return err
+	}
 	type fork struct {
 		name      string
 		block     *big.Int // forks up to - and including the merge - were defined with block numbers
@@ -1024,6 +1049,12 @@ func (c *ChainConfig) checkCompatible(newcfg *ChainConfig, headNumber *big.Int, 
 	}
 	if isForkTimestampIncompatible(c.BogotaTime, newcfg.BogotaTime, headTimestamp) {
 		return newTimestampCompatError("Bogota fork timestamp", c.BogotaTime, newcfg.BogotaTime)
+	}
+	if isForkTimestampIncompatible(c.BaseFeeTreasuryTime, newcfg.BaseFeeTreasuryTime, headTimestamp) {
+		return newTimestampCompatError("base fee treasury timestamp", c.BaseFeeTreasuryTime, newcfg.BaseFeeTreasuryTime)
+	}
+	if c.IsBaseFeeTreasury(headNumber, headTimestamp) && c.BaseFeeTreasury != newcfg.BaseFeeTreasury {
+		return newTimestampCompatError("base fee treasury address", c.BaseFeeTreasuryTime, newcfg.BaseFeeTreasuryTime)
 	}
 	return nil
 }
