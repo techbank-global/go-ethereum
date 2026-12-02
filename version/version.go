@@ -20,5 +20,5 @@ const (
 	Major = 1                // Major version component of the current release
 	Minor = 17               // Minor version component of the current release
 	Patch = 11               // Patch version component of the current release
-	Meta  = "blue-prod-port" // Version metadata to append to the version string
+	Meta  = "bluu-prod-port" // Version metadata to append to the version string
 )
