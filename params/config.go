@@ -294,7 +294,8 @@ var NetworkNames = map[string]string{
 // that any network, identified by its genesis block, can have its own
 // set of configuration options.
 type ChainConfig struct {
-	ChainID *big.Int `json:"chainId"` // chainId identifies the current chain and is used for replay protection
+	BluuApproval *BluuApprovalConfig `json:"bluuApproval,omitempty"`
+	ChainID      *big.Int            `json:"chainId"` // chainId identifies the current chain and is used for replay protection
 
 	HomesteadBlock *big.Int `json:"homesteadBlock,omitempty"` // Homestead switch block (nil = no fork, 0 = already homestead)
 
@@ -827,6 +828,9 @@ func (c *ChainConfig) CheckCompatible(newcfg *ChainConfig, height uint64, time u
 // CheckConfigForkOrder checks that we don't "skip" any forks, geth isn't pluggable enough
 // to guarantee that forks can be implemented in a different order than on official networks
 func (c *ChainConfig) CheckConfigForkOrder() error {
+	if err := c.validateBluuApproval(); err != nil {
+		return err
+	}
 	if err := c.ValidateBaseFeeTreasury(); err != nil {
 		return err
 	}
@@ -954,6 +958,9 @@ func (bc *BlobConfig) validate() error {
 }
 
 func (c *ChainConfig) checkCompatible(newcfg *ChainConfig, headNumber *big.Int, headTimestamp uint64) *ConfigCompatError {
+	if !c.SameBluuApproval(newcfg) {
+		return newBlockCompatError("Bluu approval genesis policy", big.NewInt(0), big.NewInt(0))
+	}
 	if isForkBlockIncompatible(c.HomesteadBlock, newcfg.HomesteadBlock, headNumber) {
 		return newBlockCompatError("Homestead fork block", c.HomesteadBlock, newcfg.HomesteadBlock)
 	}
@@ -1322,6 +1329,7 @@ func (err *ConfigCompatError) Error() string {
 // Rules is a one time interface meaning that it shouldn't be used in between transition
 // phases.
 type Rules struct {
+	IsBluuPossession                                        bool
 	IsHomestead, IsEIP150, IsEIP155, IsEIP158               bool
 	IsEIP170, IsEIP2929                                     bool
 	IsByzantium, IsConstantinople, IsPetersburg, IsIstanbul bool
@@ -1348,6 +1356,7 @@ func (c *ChainConfig) Rules(num *big.Int, isMerge bool, timestamp uint64) Rules 
 		IsEIP2929:        c.IsBerlin(num),
 		IsLondon:         c.IsLondon(num),
 		IsMerge:          isMerge,
+		IsBluuPossession: c.BluuApproval.HAOnly() && isMerge && num != nil && num.IsUint64() && c.IsCancun(num, timestamp) && c.IsBluuApproval(num.Uint64(), timestamp),
 		IsShanghai:       isMerge && c.IsShanghai(num, timestamp),
 		IsCancun:         isMerge && c.IsCancun(num, timestamp),
 		IsPrague:         isMerge && c.IsPrague(num, timestamp),

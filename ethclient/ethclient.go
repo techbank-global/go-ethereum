@@ -132,10 +132,11 @@ func (ec *Client) BlockReceipts(ctx context.Context, blockNrOrHash rpc.BlockNumb
 }
 
 type rpcBlock struct {
-	Hash         *common.Hash        `json:"hash"`
-	Transactions []rpcTransaction    `json:"transactions"`
-	UncleHashes  []common.Hash       `json:"uncles"`
-	Withdrawals  []*types.Withdrawal `json:"withdrawals,omitempty"`
+	BluuApprovalBundle []hexutil.Bytes     `json:"bluuApprovalBundle"`
+	Hash               *common.Hash        `json:"hash"`
+	Transactions       []rpcTransaction    `json:"transactions"`
+	UncleHashes        []common.Hash       `json:"uncles"`
+	Withdrawals        []*types.Withdrawal `json:"withdrawals,omitempty"`
 }
 
 func (ec *Client) getBlock(ctx context.Context, method string, args ...interface{}) (*types.Block, error) {
@@ -185,6 +186,22 @@ func (ec *Client) getBlock(ctx context.Context, method string, args ...interface
 	if !emptyWithdrawals && len(body.Withdrawals) == 0 {
 		return nil, errors.New("server returned empty withdrawal list but block header indicates withdrawals")
 	}
+	var approvals [][]byte
+	if root := head.BluuApprovalRoot; root != nil {
+		if body.BluuApprovalBundle == nil || len(body.BluuApprovalBundle) != len(body.Transactions) || len(body.BluuApprovalBundle) > types.MaxBluuRecords {
+			return nil, errors.New("invalid Bluu approval count")
+		}
+		approvals = make([][]byte, len(body.BluuApprovalBundle))
+		for i, v := range body.BluuApprovalBundle {
+			if len(v) != 195 {
+				return nil, errors.New("invalid HA approval size")
+			}
+			approvals[i] = v
+		}
+		if types.BluuBundleRoot(approvals) != *root {
+			return nil, errors.New("Bluu approval commitment mismatch")
+		}
+	}
 	// Load uncles because they are not included in the block response.
 	var uncles []*types.Header
 	if len(body.UncleHashes) > 0 {
@@ -220,9 +237,10 @@ func (ec *Client) getBlock(ctx context.Context, method string, args ...interface
 
 	return types.NewBlockWithHeader(head).WithBody(
 		types.Body{
-			Transactions: txs,
-			Uncles:       uncles,
-			Withdrawals:  body.Withdrawals,
+			Transactions:       txs,
+			Uncles:             uncles,
+			Withdrawals:        body.Withdrawals,
+			BluuApprovalBundle: approvals,
 		}), nil
 }
 

@@ -330,6 +330,8 @@ type txLookup struct {
 // included in the canonical one where as GetBlockByNumber always represents the
 // canonical chain.
 type BlockChain struct {
+	bluuMu      sync.Mutex
+	bluuProofs  *lru.Cache[common.Hash, []byte]
 	chainConfig *params.ChainConfig // Chain & network configuration
 	cfg         *BlockChainConfig   // Blockchain configuration
 
@@ -1219,6 +1221,9 @@ func (bc *BlockChain) setHeadBeyondRoot(head uint64, time uint64, root common.Ha
 // optional state snapshot) to prevent potential concurrent mutations between
 // snap sync and other chain operations.
 func (bc *BlockChain) SnapSyncStart() error {
+	if bc.Config().BluuApproval != nil {
+		return errors.New("Bluu requires full execution sync")
+	}
 	if !bc.chainmu.TryLock() {
 		return errChainStopped
 	}
@@ -1247,6 +1252,9 @@ func (bc *BlockChain) SnapSyncStart() error {
 // invoked once snap sync completes and assumes that SnapSyncStart was called
 // previously.
 func (bc *BlockChain) SnapSyncComplete(hash common.Hash, isSnapV2 bool) error {
+	if bc.Config().BluuApproval != nil {
+		return errors.New("Bluu requires full execution sync")
+	}
 	// Make sure that both the block as well at its state trie exists
 	block := bc.GetBlockByHash(hash)
 	if block == nil {
@@ -1530,6 +1538,14 @@ const (
 // The optional ancientLimit can also be specified and chain segment before that
 // will be directly stored in the ancient, getting rid of the chain migration.
 func (bc *BlockChain) InsertReceiptChain(blockChain types.Blocks, receiptChain []rlp.RawValue, ancientLimit uint64) (int, error) {
+	for i, b := range blockChain {
+		if bc.Config().IsBluuApproval(b.NumberU64(), b.Time()) {
+			return i, errors.New("Bluu requires full execution sync")
+		}
+		if err := CheckBluuCarrier(bc.Config(), b); err != nil {
+			return i, err
+		}
+	}
 	// Verify the supplied headers before insertion without lock
 	var headers []*types.Header
 	for _, block := range blockChain {
@@ -2030,7 +2046,9 @@ func (bc *BlockChain) insertChain(ctx context.Context, chain types.Blocks, setHe
 	// still need re-execution to generate snapshots that are missing
 	case err != nil && !errors.Is(err, ErrKnownBlock):
 		stats.ignored += len(it.chain)
-		bc.reportBadBlock(block, nil, err)
+		if !errors.Is(err, ErrBluuContext) {
+			bc.reportBadBlock(block, nil, err)
+		}
 		return nil, it.index, err
 	}
 	// Track the singleton witness from this chain insertion (if any)

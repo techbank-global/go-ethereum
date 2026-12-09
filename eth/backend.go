@@ -188,6 +188,9 @@ func New(stack *node.Node, config *ethconfig.Config) (*Ethereum, error) {
 	if err != nil {
 		return nil, err
 	}
+	if chainConfig.BluuApproval != nil && config.SyncMode != ethconfig.FullSync {
+		return nil, fmt.Errorf("Bluu requires --syncmode full")
+	}
 	engine, err := ethconfig.CreateConsensusEngine(chainConfig, chainDb)
 	if err != nil {
 		return nil, err

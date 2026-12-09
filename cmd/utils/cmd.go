@@ -67,10 +67,62 @@ type exportBlock struct {
 	Header      *types.Header
 	Txs         []*types.Transaction
 	Uncles      []*types.Header
-	Withdrawals []*types.Withdrawal  `rlp:"optional"`
-	AccessList  *bal.BlockAccessList `rlp:"optional"`
+	Withdrawals []*types.Withdrawal `rlp:"optional"`
+	AccessList  *bal.BlockAccessList
+	Approvals   [][]byte
 }
 
+// HA headers disambiguate the fifth item: proof list before the optional BAL.
+// The native (including pre-HA Amsterdam) archive layout remains unchanged.
+func (b exportBlock) EncodeRLP(w io.Writer) error {
+	type record struct {
+		Header      *types.Header
+		Txs         []*types.Transaction
+		Uncles      []*types.Header
+		Withdrawals []*types.Withdrawal  `rlp:"optional"`
+		Fifth       any                  `rlp:"optional"`
+		Sixth       *bal.BlockAccessList `rlp:"optional"`
+	}
+	wire := record{Header: b.Header, Txs: b.Txs, Uncles: b.Uncles, Withdrawals: b.Withdrawals}
+	if b.Header.BluuApprovalRoot != nil {
+		if b.Approvals == nil {
+			return errors.New("missing HA proofs in archive")
+		}
+		wire.Fifth = b.Approvals
+		wire.Sixth = b.AccessList
+	} else if b.AccessList != nil {
+		wire.Fifth = b.AccessList
+	}
+	return rlp.Encode(w, wire)
+}
+func (b *exportBlock) DecodeRLP(s *rlp.Stream) error {
+	var wire struct {
+		Header      *types.Header
+		Txs         []*types.Transaction
+		Uncles      []*types.Header
+		Withdrawals []*types.Withdrawal  `rlp:"optional"`
+		Fifth       rlp.RawValue         `rlp:"optional"`
+		Sixth       *bal.BlockAccessList `rlp:"optional"`
+	}
+	if err := s.Decode(&wire); err != nil {
+		return err
+	}
+	*b = exportBlock{Header: wire.Header, Txs: wire.Txs, Uncles: wire.Uncles, Withdrawals: wire.Withdrawals}
+	if b.Header.BluuApprovalRoot != nil {
+		if len(wire.Fifth) == 0 {
+			return errors.New("missing HA proofs in archive")
+		}
+		b.AccessList = wire.Sixth
+		return rlp.DecodeBytes(wire.Fifth, &b.Approvals)
+	}
+	if wire.Sixth != nil {
+		return errors.New("unexpected archive field")
+	}
+	if len(wire.Fifth) > 0 {
+		return rlp.DecodeBytes(wire.Fifth, &b.AccessList)
+	}
+	return nil
+}
 func makeExportBlock(block *types.Block) exportBlock {
 	return exportBlock{
 		Header:      block.Header(),
@@ -78,14 +130,16 @@ func makeExportBlock(block *types.Block) exportBlock {
 		Uncles:      block.Uncles(),
 		Withdrawals: block.Withdrawals(),
 		AccessList:  block.AccessList(),
+		Approvals:   block.Body().BluuApprovalBundle,
 	}
 }
 
 func (b exportBlock) block() *types.Block {
 	block := types.NewBlockWithHeader(b.Header).WithBody(types.Body{
-		Transactions: b.Txs,
-		Uncles:       b.Uncles,
-		Withdrawals:  b.Withdrawals,
+		Transactions:       b.Txs,
+		Uncles:             b.Uncles,
+		Withdrawals:        b.Withdrawals,
+		BluuApprovalBundle: b.Approvals,
 	})
 	return block.WithAccessListUnsafe(b.AccessList)
 }
@@ -413,6 +467,11 @@ func ImportHistory(chain *core.BlockChain, dir string, network string, from func
 func missingBlocks(chain *core.BlockChain, blocks []*types.Block) []*types.Block {
 	head := chain.CurrentBlock()
 	for i, block := range blocks {
+		// On HA networks a known header cannot by itself authenticate imported proof
+		// and transaction bytes. Let the normal block validator check them.
+		if block.BluuRoot() != nil || (chain.Config().BluuApproval.HAOnly() && chain.Config().IsBluuApproval(block.NumberU64(), block.Time())) {
+			return blocks[i:]
+		}
 		// If we're behind the chain head, only check block, state is available at head
 		if head.Number.Uint64() > block.NumberU64() {
 			if !chain.HasBlock(block.Hash(), block.NumberU64()) {

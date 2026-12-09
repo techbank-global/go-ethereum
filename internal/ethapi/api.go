@@ -1033,6 +1033,9 @@ func RPCMarshalHeader(head *types.Header) map[string]interface{} {
 	if head.BlockAccessListHash != nil {
 		result["blockAccessListHash"] = head.BlockAccessListHash
 	}
+	if head.BluuApprovalRoot != nil {
+		result["bluuApprovalRoot"] = head.BluuApprovalRoot
+	}
 	if head.SlotNumber != nil {
 		result["slotNumber"] = hexutil.Uint64(*head.SlotNumber)
 	}
@@ -1045,6 +1048,14 @@ func RPCMarshalHeader(head *types.Header) map[string]interface{} {
 func RPCMarshalBlock(block *types.Block, inclTx bool, fullTx bool, config *params.ChainConfig) map[string]interface{} {
 	fields := RPCMarshalHeader(block.Header())
 	fields["size"] = hexutil.Uint64(block.Size())
+	if block.BluuRoot() != nil {
+		records := block.Body().BluuApprovalBundle
+		wire := make([]hexutil.Bytes, len(records))
+		for i := range records {
+			wire[i] = records[i]
+		}
+		fields["bluuApprovalBundle"] = wire
+	}
 
 	if inclTx {
 		formatTx := func(idx int, tx *types.Transaction) interface{} {

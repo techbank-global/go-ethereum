@@ -213,6 +213,13 @@ func init() {
 // of the given rules. The pointer doubles as the identity of the set in the
 // precompile result cache, forks reusing a set share its cache entries.
 func activePrecompiledContracts(rules params.Rules) *PrecompiledContracts {
+	if rules.IsBluuPossession && rules.IsCancun {
+		return bluuPossessionSets[standardPrecompiledContracts(rules)].contracts
+	}
+	return standardPrecompiledContracts(rules)
+}
+
+func standardPrecompiledContracts(rules params.Rules) *PrecompiledContracts {
 	switch {
 	case rules.IsBogota:
 		return &PrecompiledContractsOsaka
@@ -240,6 +247,9 @@ func ActivePrecompiledContracts(rules params.Rules) PrecompiledContracts {
 
 // ActivePrecompiles returns the precompile addresses enabled with the current configuration.
 func ActivePrecompiles(rules params.Rules) []common.Address {
+	if rules.IsBluuPossession && rules.IsCancun {
+		return bluuPossessionSets[standardPrecompiledContracts(rules)].addresses
+	}
 	switch {
 	case rules.IsBogota:
 		return PrecompiledAddressesOsaka

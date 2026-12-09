@@ -59,6 +59,35 @@ func TestExportBlockAccessList(t *testing.T) {
 	}
 }
 
+func TestHAOnlyArchive(t *testing.T) {
+	for _, records := range [][][]byte{{}, {{0x42}}} {
+		root := types.BluuBundleRoot(records)
+		b := types.NewBlockWithHeader(&types.Header{Number: big.NewInt(1), BluuApprovalRoot: &root}).WithBody(types.Body{Withdrawals: types.Withdrawals{}, BluuApprovalBundle: records})
+		for _, withBAL := range []bool{false, true} {
+			if withBAL {
+				b = b.WithAccessListUnsafe(&bal.BlockAccessList{{Address: common.Address{1}}})
+			}
+			wire, e := rlp.EncodeToBytes(makeExportBlock(b))
+			if e != nil {
+				t.Fatal(e)
+			}
+			var record exportBlock
+			if e = rlp.DecodeBytes(wire, &record); e != nil {
+				t.Fatal(e)
+			}
+			restored := record.block()
+			if !reflect.DeepEqual(restored.Body().BluuApprovalBundle, records) || !reflect.DeepEqual(restored.AccessList(), b.AccessList()) {
+				t.Fatal("archive lost approvals or BAL")
+			}
+			if !withBAL {
+				native, e := rlp.EncodeToBytes(b)
+				if e != nil || !reflect.DeepEqual(native, wire) {
+					t.Fatal("archive differs from native no-BAL block", e)
+				}
+			}
+		}
+	}
+}
 func TestImportLegacyBlock(t *testing.T) {
 	block := types.NewBlockWithHeader(&types.Header{Number: big.NewInt(1)})
 	encoded, err := rlp.EncodeToBytes(block)

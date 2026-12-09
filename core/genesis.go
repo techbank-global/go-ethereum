@@ -427,6 +427,9 @@ func SetupGenesisBlockWithOverride(db ethdb.Database, triedb *triedb.Database, g
 
 	// TODO(rjl493456442) better to define the comparator of chain config
 	// and short circuit if the chain config is not changed.
+	if !storedCfg.SameBluuApproval(newCfg) {
+		return nil, ghash, nil, errors.New("cannot change genesis-pinned Bluu policy")
+	}
 	if storedCfg.MinBaseFee != newCfg.MinBaseFee {
 		return nil, ghash, nil, errors.New("cannot change genesis-pinned minimum base fee")
 	}

@@ -28,6 +28,7 @@ import (
 	"github.com/ethereum/go-ethereum/consensus/misc/eip1559"
 	"github.com/ethereum/go-ethereum/consensus/misc/eip4844"
 	"github.com/ethereum/go-ethereum/core"
+	"github.com/ethereum/go-ethereum/core/bluuapproval"
 	"github.com/ethereum/go-ethereum/core/state"
 	"github.com/ethereum/go-ethereum/core/stateless"
 	"github.com/ethereum/go-ethereum/core/txpool"
@@ -61,13 +62,16 @@ func (miner *Miner) maxBlobsPerBlock(time uint64) int {
 // environment is the worker's current environment and holds all
 // information of the sealing block generation.
 type environment struct {
-	signer   types.Signer
-	state    *state.StateDB // apply state changes here
-	tcount   int            // tx count in cycle
-	size     uint64         // size of the block we are building
-	gasPool  *core.GasPool  // available gas used to pack transactions
-	coinbase common.Address
-	evm      *vm.EVM
+	rules         *bluuapproval.OrderedRules
+	approvals     [][]byte
+	approvalBytes int
+	signer        types.Signer
+	state         *state.StateDB // apply state changes here
+	tcount        int            // tx count in cycle
+	size          uint64         // size of the block we are building
+	gasPool       *core.GasPool  // available gas used to pack transactions
+	coinbase      common.Address
+	evm           *vm.EVM
 
 	header   *types.Header
 	txs      []*types.Transaction
@@ -167,6 +171,13 @@ func (miner *Miner) generateWork(ctx context.Context, genParam *generateParams, 
 		return &newPayloadResult{err: err}
 	}
 	defer work.discard()
+	if miner.chainConfig.IsBluuApproval(work.header.Number.Uint64(), work.header.Time) {
+		work.rules, err = miner.chain.BluuRules(work.header)
+		if err != nil {
+			return &newPayloadResult{err: err}
+		}
+		work.approvals = make([][]byte, 0)
+	}
 
 	// Check withdrawals fit max block size.
 	// Due to the cap on withdrawal count, this can actually never happen, but we still need to
@@ -205,8 +216,9 @@ func (miner *Miner) generateWork(ctx context.Context, genParam *generateParams, 
 	// Construct the block body, the withdrawal list should never be null
 	// if Shanghai has been activated.
 	body := types.Body{
-		Transactions: work.txs,
-		Withdrawals:  genParam.withdrawals,
+		BluuApprovalBundle: work.approvals,
+		Transactions:       work.txs,
+		Withdrawals:        genParam.withdrawals,
 	}
 	if !miner.chainConfig.IsShanghai(work.header.Number, work.header.Time) {
 		if body.Withdrawals != nil {
@@ -218,6 +230,14 @@ func (miner *Miner) generateWork(ctx context.Context, genParam *generateParams, 
 		}
 	}
 
+	if work.rules != nil {
+		root := types.BluuBundleRoot(work.approvals)
+		if miner.chainConfig.BluuApproval.HAOnly() {
+			work.header.BluuApprovalRoot = &root
+		} else {
+			work.header.Extra = root.Bytes()
+		}
+	}
 	allLogs := make([]*types.Log, 0)
 	for _, r := range work.receipts {
 		allLogs = append(allLogs, r.Logs...)
@@ -400,6 +420,26 @@ func (miner *Miner) makeEnv(parent *types.Header, header *types.Header, coinbase
 func (miner *Miner) commitTransaction(ctx context.Context, env *environment, tx *types.Transaction) (err error) {
 	ctx, _, spanEnd := telemetry.StartSpan(ctx, "miner.commitTransaction")
 	defer spanEnd(&err)
+	if env.rules != nil {
+		p := miner.chain.BluuProof(tx.Hash())
+		if p == nil || len(env.approvals) >= core.MaxBluuRecords || len(p) > core.MaxBluuBytes-env.approvalBytes || env.size+tx.Size()+uint64(len(p))+8 >= params.MaxBlockSize-maxBlockSizeBufferZone {
+			return errors.New("missing or oversized Bluu certificate")
+		}
+		raw, e := tx.WithoutBlobTxSidecar().MarshalBinary()
+		if e != nil {
+			return e
+		}
+		if e = env.rules.VerifyBlockBundle([][]byte{raw}, [][]byte{p}); e != nil {
+			return e
+		}
+		defer func() {
+			if err == nil {
+				env.approvals = append(env.approvals, p)
+				env.size += uint64(len(p) + 8)
+				env.approvalBytes += len(p)
+			}
+		}()
+	}
 	if tx.Type() == types.BlobTxType {
 		return miner.commitBlobTransaction(ctx, env, tx)
 	}
