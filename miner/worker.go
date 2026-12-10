@@ -213,6 +213,14 @@ func (miner *Miner) generateWork(ctx context.Context, genParam *generateParams, 
 			}
 		}
 	}
+	if work.rules != nil && work.rules.Dynamic != nil && len(work.txs) == 0 {
+		if record := miner.chain.BluuLiveness(work.header.ParentHash); record != nil {
+			bundle := [][]byte{record}
+			if _, err := work.rules.Dynamic.VerifyBundle(nil, bundle); err == nil {
+				work.approvals = bundle
+			}
+		}
+	}
 	// Construct the block body, the withdrawal list should never be null
 	// if Shanghai has been activated.
 	body := types.Body{
@@ -230,9 +238,12 @@ func (miner *Miner) generateWork(ctx context.Context, genParam *generateParams, 
 		}
 	}
 
+	if err := core.ProcessBluuSigningActivity(miner.chain, work.header, &body, work.evm, work.state); err != nil {
+		return &newPayloadResult{err: err}
+	}
 	if work.rules != nil {
 		root := types.BluuBundleRoot(work.approvals)
-		if miner.chainConfig.BluuApproval.HAOnly() {
+		if miner.chainConfig.BluuApproval.HASeats() {
 			work.header.BluuApprovalRoot = &root
 		} else {
 			work.header.Extra = root.Bytes()
@@ -370,6 +381,9 @@ func (miner *Miner) prepareWork(ctx context.Context, genParams *generateParams, 
 			return nil, errors.New("no slot number set post-amsterdam")
 		}
 		header.SlotNumber = genParams.slotNum
+	}
+	if err := core.CheckBluuSigningExecution(miner.chainConfig, header, witness); err != nil {
+		return nil, err
 	}
 	// Could potentially happen if starting to mine in an odd state.
 	// Note genParams.coinbase can be different with header.Coinbase

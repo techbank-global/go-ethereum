@@ -7,20 +7,32 @@ import (
 )
 
 type BluuApprovalConfig struct {
-	Mode          string         `json:"mode,omitempty"`
-	Time          uint64         `json:"time"`
-	Registry      common.Address `json:"registry"`
-	CommitteeSize int            `json:"committeeSize"`
-	Quorum        int            `json:"quorum"`
+	Mode             string         `json:"mode,omitempty"`
+	Time             uint64         `json:"time"`
+	Registry         common.Address `json:"registry"`
+	RegistryCodeHash common.Hash    `json:"registryCodeHash,omitzero"` // v3 registry runtime code, not creation code
+	CommitteeSize    int            `json:"committeeSize"`
+	Quorum           int            `json:"quorum"`
 }
 
 func (c *ChainConfig) IsBluuApproval(number, time uint64) bool {
 	return c.BluuApproval != nil && number > 0 && time >= c.BluuApproval.Time
 }
 
-const BluuHAOnly = "ha-only-v1"
+const (
+	BluuHAOnly    = "ha-only-v1"
+	BluuHAEth     = "ha-only-v2"
+	BluuHADynamic = "ha-only-v3"
+)
 
-func (a *BluuApprovalConfig) HAOnly() bool { return a != nil && a.Mode == BluuHAOnly }
+// ErrBluuHADynamicUnreleased prevents a genesis or persisted configuration
+// from selecting a pre-release consensus mode without acceptance evidence.
+var ErrBluuHADynamicUnreleased = errors.New("Bluu ha-only-v3 is unreleased: bootstrap, independent state-root parity, and the paired fork profile have not been verified")
+
+func (a *BluuApprovalConfig) HAOnly() bool    { return a != nil && a.Mode == BluuHAOnly }
+func (a *BluuApprovalConfig) HAEth() bool     { return a != nil && a.Mode == BluuHAEth }
+func (a *BluuApprovalConfig) HADynamic() bool { return a != nil && a.Mode == BluuHADynamic }
+func (a *BluuApprovalConfig) HASeats() bool   { return a.HAOnly() || a.HAEth() || a.HADynamic() }
 func (c *ChainConfig) SameBluuApproval(other *ChainConfig) bool {
 	a, b := c.BluuApproval, other.BluuApproval
 	return a == b || a != nil && b != nil && *a == *b
@@ -30,11 +42,15 @@ func (c *ChainConfig) validateBluuApproval() error {
 	if a == nil {
 		return nil
 	}
+	if a.HADynamic() {
+		// Do not unlock solely because the clients and registry compile.
+		return ErrBluuHADynamicUnreleased
+	}
 	if a.Registry == (common.Address{}) || c.ChainID == nil || !c.ChainID.IsUint64() || c.ChainID.Sign() == 0 || c.CancunTime == nil || *c.CancunTime > a.Time {
 		return errors.New("Bluu requires a nonzero registry, positive uint64 chain ID and Cancun by activation")
 	}
 	switch a.Mode {
-	case BluuHAOnly:
+	case BluuHAOnly, BluuHAEth:
 		if a.CommitteeSize != 0 || a.Quorum != 0 {
 			return errors.New("HA-only has fixed 3-of-5 quorum; do not configure regular committee fields")
 		}

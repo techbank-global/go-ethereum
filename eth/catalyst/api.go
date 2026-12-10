@@ -1310,7 +1310,7 @@ func (api *ConsensusAPI) ExchangeCapabilities(caps []string) []string {
 	ourCaps := make([]string, 0, valueT.NumMethod())
 	for i := 0; i < valueT.NumMethod(); i++ {
 		name := []rune(valueT.Method(i).Name)
-		if string(name) == "SetBluuApprovalContextV1" && (api.eth.BlockChain().Config().BluuApproval == nil || api.eth.BlockChain().Config().BluuApproval.HAOnly()) {
+		if string(name) == "SetBluuApprovalContextV1" && (api.eth.BlockChain().Config().BluuApproval == nil || api.eth.BlockChain().Config().BluuApproval.HASeats()) {
 			continue
 		}
 		if string(name) == "ExchangeCapabilities" {

@@ -469,7 +469,7 @@ func missingBlocks(chain *core.BlockChain, blocks []*types.Block) []*types.Block
 	for i, block := range blocks {
 		// On HA networks a known header cannot by itself authenticate imported proof
 		// and transaction bytes. Let the normal block validator check them.
-		if block.BluuRoot() != nil || (chain.Config().BluuApproval.HAOnly() && chain.Config().IsBluuApproval(block.NumberU64(), block.Time())) {
+		if block.BluuRoot() != nil || (chain.Config().BluuApproval.HASeats() && chain.Config().IsBluuApproval(block.NumberU64(), block.Time())) {
 			return blocks[i:]
 		}
 		// If we're behind the chain head, only check block, state is available at head

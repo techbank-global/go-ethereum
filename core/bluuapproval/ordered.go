@@ -22,6 +22,8 @@ type OrderedRules struct {
 	Super         [5][32]byte
 	Size, Quorum  int
 	RosterVersion uint64
+	Eth           bool
+	Dynamic       *DynamicApprovalRules
 }
 type OrderedProof struct {
 	Super   [3]Vote

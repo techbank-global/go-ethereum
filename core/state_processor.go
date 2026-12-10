@@ -93,6 +93,11 @@ func CreditBaseFeeTreasury(config *params.ChainConfig, header *types.Header, sta
 // returns the amount of gas that was used in the process. If any of the
 // transactions failed to execute due to insufficient gas it will return an error.
 func (p *StateProcessor) Process(ctx context.Context, block *types.Block, statedb *state.StateDB, jumpDestCache vm.JumpDestCache, precompileCache *vm.PrecompileCache, cfg vm.Config, execIndex *atomic.Int64, stats *ProcessStats) (*ProcessResult, error) {
+	if p.chainConfig().BluuApproval.HADynamic() {
+		if err := CheckBluuSigningExecution(p.chainConfig(), block.Header(), statedb.Witness() != nil); err != nil {
+			return nil, err
+		}
+	}
 	reason := sequentialExecutionReason(block, p.chainConfig(), statedb.Witness() != nil, cfg.Tracer != nil, cfg.DisableParallelExecution)
 	if reason == nil {
 		log.Debug("Executing block", "number", block.NumberU64(), "hash", block.Hash(), "path", "parallel")
@@ -163,6 +168,11 @@ func (p *StateProcessor) Process(ctx context.Context, block *types.Block, stated
 		pipeline.feedReceipt(receipt)
 		allLogs = append(allLogs, receipt.Logs...)
 		blockAccessList.Merge(bal)
+	}
+	if config.BluuApproval.HADynamic() {
+		if err := ProcessBluuSigningActivity(p.chain, header, block.Body(), evm, statedb); err != nil {
+			return nil, err
+		}
 	}
 	requests, bal, err := PostExecution(ctx, config, block.Number(), block.Time(), allLogs, block.Withdrawals(), evm, uint32(len(block.Transactions())+1), gp.CumulativeUsed())
 	if err != nil {

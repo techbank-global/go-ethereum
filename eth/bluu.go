@@ -32,3 +32,9 @@ func (b *EthAPIBackend) StageBluuCertificate(tx *types.Transaction, proof []byte
 	}
 	return bc.StageBluuProof(tx.Hash(), proof)
 }
+
+// StageBluuLiveness forwards a recovery record to this node's local builder.
+// It is neither transaction submission nor a consensus context registration.
+func (b *EthAPIBackend) StageBluuLiveness(parent common.Hash, time uint64, record []byte) error {
+	return b.eth.BlockChain().StageBluuLiveness(parent, time, record)
+}

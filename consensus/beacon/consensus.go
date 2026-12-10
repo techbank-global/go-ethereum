@@ -206,7 +206,7 @@ func (beacon *Beacon) VerifyUncles(chain consensus.ChainReader, block *types.Blo
 // (b) we don't verify if a block is in the future anymore
 // (c) the extradata is limited to 32 bytes
 func (beacon *Beacon) verifyHeader(chain consensus.ChainHeaderReader, header, parent *types.Header) error {
-	if active := chain.Config().IsBluuApproval(header.Number.Uint64(), header.Time) && chain.Config().BluuApproval.HAOnly(); active != (header.BluuApprovalRoot != nil) {
+	if active := chain.Config().IsBluuApproval(header.Number.Uint64(), header.Time) && chain.Config().BluuApproval.HASeats(); active != (header.BluuApprovalRoot != nil) {
 		return errors.New("invalid Bluu approval root presence")
 	}
 	// Ensure that the header's extra-data section is of a reasonable size

@@ -24,7 +24,7 @@ var ErrBluuContext = errors.New("paired Bluu context unavailable")
 func CheckBluuCarrier(c *params.ChainConfig, b *types.Block) error {
 	records := b.Body().BluuApprovalBundle
 	active := c.IsBluuApproval(b.NumberU64(), b.Time())
-	ha := active && c.BluuApproval.HAOnly()
+	ha := active && c.BluuApproval.HASeats()
 	if ha != (b.BluuRoot() != nil) {
 		return errors.New("unexpected or missing Bluu approval root")
 	}
@@ -34,8 +34,15 @@ func CheckBluuCarrier(c *params.ChainConfig, b *types.Block) error {
 		}
 		return nil
 	}
-	if b.BeaconRoot() == nil || records == nil || len(records) != len(b.Transactions()) || len(records) > MaxBluuRecords {
+	txCount := len(b.Transactions())
+	livenessOnly := c.BluuApproval.HADynamic() && txCount == 0 && len(records) == 1
+	if b.BeaconRoot() == nil || records == nil || (!livenessOnly && len(records) != txCount) || len(records) > MaxBluuRecords {
 		return errors.New("invalid Bluu carrier shape")
+	}
+	if livenessOnly {
+		if _, err := bluuapproval.DecodeDynamicLiveness(records[0]); err != nil {
+			return err
+		}
 	}
 	total := 0
 	for _, record := range records {
@@ -59,7 +66,7 @@ func bluuContextKey(parent, beacon common.Hash, time uint64) []byte {
 // RegisterBluuContext accepts trusted local consensus data only. Keys include both branch identities.
 func (bc *BlockChain) RegisterBluuContext(parent, beacon common.Hash, time uint64, r bluuapproval.BLSRound) error {
 	a := bc.Config().BluuApproval
-	if a == nil || a.HAOnly() || time < a.Time || parent == (common.Hash{}) || beacon == (common.Hash{}) || len(r.Eligible) > 65536 {
+	if a == nil || a.HASeats() || time < a.Time || parent == (common.Hash{}) || beacon == (common.Hash{}) || len(r.Eligible) > 65536 {
 		return errors.New("invalid Bluu context")
 	}
 	r.ChainID = bc.Config().ChainID.Uint64()
@@ -118,9 +125,18 @@ func (bc *BlockChain) BluuRules(h *types.Header) (*bluuapproval.OrderedRules, er
 	if !bc.Config().IsBluuApproval(h.Number.Uint64(), h.Time) {
 		return nil, nil
 	}
+	if a.HADynamic() {
+		dynamic, err := bc.bluuDynamicRules(h, a)
+		if err != nil {
+			return nil, err
+		}
+		return &bluuapproval.OrderedRules{Dynamic: dynamic}, nil
+	}
 	r := &bluuapproval.OrderedRules{Size: a.CommitteeSize, Quorum: a.Quorum}
-	if a.HAOnly() {
-		r.HA = &bluuapproval.HADomain{Parent: h.ParentHash, Genesis: bc.Genesis().Hash(), ChainID: bc.Config().ChainID.Uint64()}
+	if a.HASeats() {
+		domain := bc.bluuHADomain(h.ParentHash)
+		r.HA = &domain
+		r.Eth = a.HAEth()
 	} else {
 		if h.ParentBeaconRoot == nil {
 			return nil, ErrBluuContext
@@ -166,6 +182,11 @@ func (bc *BlockChain) BluuRules(h *types.Header) (*bluuapproval.OrderedRules, er
 	}
 	return r, nil
 }
+
+func (bc *BlockChain) bluuHADomain(parent common.Hash) bluuapproval.HADomain {
+	return bluuapproval.HADomain{Parent: parent, Genesis: bc.Genesis().Hash(), ChainID: bc.Config().ChainID.Uint64()}
+}
+
 func (bc *BlockChain) verifyBluuBlock(b *types.Block) error {
 	if !bc.Config().IsBluuApproval(b.NumberU64(), b.Time()) {
 		return nil
@@ -190,7 +211,15 @@ func (bc *BlockChain) StageBluuProof(hash common.Hash, proof []byte) error {
 	if a == nil {
 		return errors.New("Bluu disabled")
 	}
-	if a.HAOnly() {
+	if a.HADynamic() {
+		if _, err := bluuapproval.DecodeDynamicProof(proof); err != nil {
+			return err
+		}
+	} else if a.HAEth() {
+		if _, err := bluuapproval.DecodeEthProof(proof); err != nil {
+			return err
+		}
+	} else if a.HAOnly() {
 		if _, err := bluuapproval.DecodeHAProof(proof); err != nil {
 			return err
 		}

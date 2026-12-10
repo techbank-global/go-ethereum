@@ -28,6 +28,7 @@ import (
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ethereum/go-ethereum/core/bluuapproval"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/rpc"
 )
@@ -193,7 +194,7 @@ func (ec *Client) getBlock(ctx context.Context, method string, args ...interface
 		}
 		approvals = make([][]byte, len(body.BluuApprovalBundle))
 		for i, v := range body.BluuApprovalBundle {
-			if len(v) != 195 {
+			if len(v) != 195 && len(v) != bluuapproval.EthProofSize {
 				return nil, errors.New("invalid HA approval size")
 			}
 			approvals[i] = v

@@ -330,10 +330,11 @@ type txLookup struct {
 // included in the canonical one where as GetBlockByNumber always represents the
 // canonical chain.
 type BlockChain struct {
-	bluuMu      sync.Mutex
-	bluuProofs  *lru.Cache[common.Hash, []byte]
-	chainConfig *params.ChainConfig // Chain & network configuration
-	cfg         *BlockChainConfig   // Blockchain configuration
+	bluuMu       sync.Mutex
+	bluuProofs   *lru.Cache[common.Hash, []byte]
+	bluuLiveness *lru.Cache[common.Hash, []byte]
+	chainConfig  *params.ChainConfig // Chain & network configuration
+	cfg          *BlockChainConfig   // Blockchain configuration
 
 	db              ethdb.Database                   // Low level persistent database to store final content in
 	snaps           *snapshot.Tree                   // Snapshot tree for fast trie leaf access
@@ -2378,6 +2379,11 @@ func (bc *BlockChain) ProcessBlock(ctx context.Context, parentRoot common.Hash, 
 	defer interrupt.Store(true) // terminate the prefetch at the end
 	execIndex.Store(-1)         // no transaction executed yet
 
+	if bc.chainConfig.BluuApproval.HADynamic() && (config.StatelessSelfValidation || config.MakeWitness) {
+		if err := CheckBluuSigningExecution(bc.chainConfig, block.Header(), true); err != nil {
+			return nil, err
+		}
+	}
 	// Resolve the EVM config for this execution before any component consults it.
 	vmConfig := bc.overrideTracerActivation(config.EnableTracer)
 
@@ -2433,7 +2439,9 @@ func (bc *BlockChain) ProcessBlock(ctx context.Context, parentRoot common.Hash, 
 	res, err := bc.processor.Process(pctx, block, statedb, bc.jumpDestCache, bc.precompileCache, vmConfig, &execIndex, &stats.Process)
 	spanEnd(&err)
 	if err != nil {
-		bc.reportBadBlock(block, res, err)
+		if !errors.Is(err, ErrBluuContext) {
+			bc.reportBadBlock(block, res, err)
+		}
 		return nil, err
 	}
 
