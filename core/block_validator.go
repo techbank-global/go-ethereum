@@ -54,8 +54,12 @@ func (v *BlockValidator) ValidateBody(block *types.Block) error {
 	if v.config.IsOsaka(block.Number(), block.Time()) && block.Size() > params.MaxBlockSize {
 		return ErrBlockOversized
 	}
+	if err := CheckBluuCarrier(v.config, block); err != nil {
+		return err
+	}
 	// Check whether the block is already imported.
-	if v.bc.HasBlockAndState(block.Hash(), block.NumberU64()) {
+	known := v.bc.HasBlockAndState(block.Hash(), block.NumberU64())
+	if known && block.BluuRoot() == nil {
 		return ErrKnownBlock
 	}
 
@@ -134,14 +138,21 @@ func (v *BlockValidator) ValidateBody(block *types.Block) error {
 		return errors.New("block had access list before Amsterdam")
 	}
 
+	// For HA-only direct import a known header does not authenticate a substituted body.
+	if known {
+		return ErrKnownBlock
+	}
 	// Ancestor block must be known.
 	if !v.bc.HasBlockAndState(block.ParentHash(), block.NumberU64()-1) {
 		if !v.bc.HasBlock(block.ParentHash(), block.NumberU64()-1) {
 			return consensus.ErrUnknownAncestor
 		}
+		if v.config.IsBluuApproval(block.NumberU64(), block.Time()) {
+			return fmt.Errorf("%w: historical parent state unavailable", ErrBluuContext)
+		}
 		return consensus.ErrPrunedAncestor
 	}
-	return nil
+	return v.bc.verifyBluuBlock(block)
 }
 
 // ValidateState validates the various changes that happen after a state transition,

@@ -30,6 +30,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/prque"
+	"github.com/ethereum/go-ethereum/core/bluuapproval"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/core/types/bal"
 	"github.com/ethereum/go-ethereum/eth/ethconfig"
@@ -91,11 +92,12 @@ type fetchRequest struct {
 type fetchResult struct {
 	pending atomic.Int32 // Flag telling what deliveries are outstanding
 
-	Header       *types.Header
-	Uncles       []*types.Header
-	Transactions types.Transactions
-	Receipts     rlp.RawValue
-	Withdrawals  types.Withdrawals
+	Header             *types.Header
+	Uncles             []*types.Header
+	Transactions       types.Transactions
+	Receipts           rlp.RawValue
+	Withdrawals        types.Withdrawals
+	BluuApprovalBundle [][]byte
 
 	// accessList is the optional EIP-7928 block access list, retrieved on a
 	// best effort basis for blocks close to the head of the network chain.
@@ -116,7 +118,7 @@ func newFetchResult(header *types.Header, snapSync bool, fetchBAL bool) *fetchRe
 	item := &fetchResult{
 		Header: header,
 	}
-	if !header.EmptyBody() {
+	if !header.EmptyBody() || bytes.Equal(header.Extra, types.EmptyBluuBundleRoot.Bytes()) {
 		item.pending.Store(item.pending.Load() | (1 << bodyType))
 	} else if header.WithdrawalsHash != nil {
 		item.Withdrawals = make(types.Withdrawals, 0)
@@ -138,9 +140,10 @@ func newFetchResult(header *types.Header, snapSync bool, fetchBAL bool) *fetchRe
 // body returns a representation of the fetch result as a types.Body object.
 func (f *fetchResult) body() types.Body {
 	return types.Body{
-		Transactions: f.Transactions,
-		Uncles:       f.Uncles,
-		Withdrawals:  f.Withdrawals,
+		Transactions:       f.Transactions,
+		Uncles:             f.Uncles,
+		Withdrawals:        f.Withdrawals,
+		BluuApprovalBundle: f.BluuApprovalBundle,
 	}
 }
 
@@ -882,12 +885,16 @@ func (q *queue) DeliverBodies(id string, hashes eth.BlockBodyHashes, bodies []et
 			if bodies[i].Withdrawals != nil {
 				size += bodies[i].Withdrawals.Size()
 			}
+			if bundle := bodies[i].BluuApprovalBundle; bundle != nil {
+				size += bundle.Size()
+			}
 		}
 		q.bodySize = updateSizeEstimate(q.bodySize, common.StorageSize(size)/common.StorageSize(len(bodies)))
 		bodyFetchMetrics.bytes.Mark(int64(size))
 	}
 	bodyFetchMetrics.items.Update(int64(len(bodies)))
 
+	var approvals [][][]byte
 	var txLists [][]*types.Transaction
 	var uncleLists [][]*types.Header
 	var withdrawalLists [][]*types.Withdrawal
@@ -913,6 +920,41 @@ func (q *queue) DeliverBodies(id string, hashes eth.BlockBodyHashes, bodies []et
 			}
 		}
 
+		var records [][]byte
+		if raw := bodies[index].BluuApprovalBundle; raw != nil {
+			txCount := bodies[index].Transactions.Len()
+			// This queue has no chain config. Only consider the dedicated-root
+			// liveness shape here; consensus still checks the active mode and votes.
+			liveness := header.BluuApprovalRoot != nil && txCount == 0 && raw.Len() == 1
+			if raw.Len() > types.MaxBluuRecords || (!liveness && raw.Len() != txCount) || raw.Size() > types.MaxBluuBytes+8*types.MaxBluuRecords {
+				return errInvalidBody
+			}
+			var e error
+			records, e = raw.Items()
+			if e != nil {
+				return errInvalidBody
+			}
+			if liveness {
+				if _, err := bluuapproval.DecodeDynamicLiveness(records[0]); err != nil {
+					return errInvalidBody
+				}
+			}
+			remaining := types.MaxBluuBytes
+			for _, record := range records {
+				if len(record) > remaining {
+					return errInvalidBody
+				}
+				remaining -= len(record)
+			}
+			root := types.BluuBundleRoot(records)
+			if (header.BluuApprovalRoot != nil && *header.BluuApprovalRoot != root) || (header.BluuApprovalRoot == nil && !bytes.Equal(header.Extra, root[:])) {
+				return errInvalidBody
+			}
+		}
+		if header.BluuApprovalRoot != nil && records == nil {
+			return errInvalidBody
+		}
+		approvals = append(approvals, records)
 		// decode
 		txs, err := bodies[index].Transactions.Items()
 		if err != nil {
@@ -937,6 +979,7 @@ func (q *queue) DeliverBodies(id string, hashes eth.BlockBodyHashes, bodies []et
 	}
 
 	reconstruct := func(index int, result *fetchResult) {
+		result.BluuApprovalBundle = approvals[index]
 		result.Transactions = txLists[index]
 		result.Uncles = uncleLists[index]
 		result.Withdrawals = withdrawalLists[index]

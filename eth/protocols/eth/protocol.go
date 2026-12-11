@@ -211,9 +211,10 @@ type BlockBodiesResponse []BlockBody
 
 // BlockBody represents the data content of a single block.
 type BlockBody struct {
-	Transactions rlp.RawList[*types.Transaction]
-	Uncles       rlp.RawList[*types.Header]
-	Withdrawals  *rlp.RawList[*types.Withdrawal] `rlp:"optional"`
+	Transactions       rlp.RawList[*types.Transaction]
+	Uncles             rlp.RawList[*types.Header]
+	Withdrawals        *rlp.RawList[*types.Withdrawal] `rlp:"optional"`
+	BluuApprovalBundle *rlp.RawList[[]byte]            `rlp:"optional"`
 }
 
 // GetReceiptsRequest represents a block receipts query.

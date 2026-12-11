@@ -18,6 +18,7 @@ package miner
 
 import (
 	"context"
+	"encoding/json"
 	"math/big"
 	"reflect"
 	"testing"
@@ -143,6 +144,52 @@ func newTestWorker(t *testing.T, chainConfig *params.ChainConfig, engine consens
 	backend.txPool.Add(pendingTxs, true)
 	w := New(backend, testConfig, engine)
 	return w, backend
+}
+
+func TestBuildPayloadCreditsBaseFeeTreasury(t *testing.T) {
+	config := new(params.ChainConfig)
+	*config = *params.TestChainConfig
+	activation := uint64(1)
+	treasury := common.HexToAddress("0x45550a964135B427a35D32799c37D630f8386701")
+	if err := json.Unmarshal([]byte(`{"baseFeeTreasuryTime":1,"baseFeeTreasury":"0x45550a964135B427a35D32799c37D630f8386701"}`), config); err != nil {
+		t.Fatal(err)
+	}
+	config.TerminalTotalDifficulty = new(big.Int)
+
+	w, b := newTestWorker(t, config, beacon.New(ethash.NewFaker()), rawdb.NewMemoryDatabase(), 0)
+	t.Cleanup(b.chain.Stop)
+	t.Cleanup(func() { b.txPool.Close() })
+	work := w.generateWork(context.Background(), &generateParams{
+		timestamp:  activation,
+		forceTime:  true,
+		parentHash: b.chain.CurrentBlock().Hash(),
+		coinbase:   common.Address{0x99},
+	}, false)
+	if work.err != nil {
+		t.Fatalf("build payload: %v", work.err)
+	}
+	if len(work.block.Transactions()) == 0 || work.block.GasUsed() == 0 {
+		t.Fatalf("payload did not include executable transaction: txs=%d gas=%d", len(work.block.Transactions()), work.block.GasUsed())
+	}
+	want := new(big.Int).Mul(work.block.BaseFee(), new(big.Int).SetUint64(work.block.GasUsed()))
+	if got := work.stateDB.GetBalance(treasury).ToBig(); got.Cmp(want) != 0 {
+		t.Fatalf("treasury balance mismatch: have %v want %v", got, want)
+	}
+	verifier, err := core.NewBlockChain(rawdb.NewMemoryDatabase(), b.genesis, beacon.New(ethash.NewFaker()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(verifier.Stop)
+	if _, err := verifier.InsertBlockWithoutSetHead(context.Background(), work.block, false); err != nil {
+		t.Fatalf("independent payload import: %v", err)
+	}
+	imported, err := verifier.StateAt(work.block.Root(), work.block.Number(), work.block.Time())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := imported.GetBalance(treasury).ToBig(); got.Cmp(want) != 0 {
+		t.Fatalf("imported treasury balance mismatch: have %v want %v", got, want)
+	}
 }
 
 func TestBuildPayload(t *testing.T) {

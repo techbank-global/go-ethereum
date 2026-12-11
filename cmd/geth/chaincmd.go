@@ -65,6 +65,8 @@ var (
 			utils.OverrideAmsterdam,
 			utils.OverrideBPO1,
 			utils.OverrideBPO2,
+			utils.OverrideBaseFeeTreasuryTime,
+			utils.OverrideBaseFeeTreasury,
 		}, utils.DatabaseFlags),
 		Description: `
 The init command initializes a new genesis block and definition for the network.
@@ -300,6 +302,19 @@ func initGenesis(ctx *cli.Context) error {
 	if ctx.IsSet(utils.OverrideBPO2.Name) {
 		v := ctx.Uint64(utils.OverrideBPO2.Name)
 		overrides.OverrideBPO2 = &v
+	}
+	if ctx.IsSet(utils.OverrideBaseFeeTreasuryTime.Name) || ctx.IsSet(utils.OverrideBaseFeeTreasury.Name) {
+		if !ctx.IsSet(utils.OverrideBaseFeeTreasuryTime.Name) || !ctx.IsSet(utils.OverrideBaseFeeTreasury.Name) {
+			utils.Fatalf("%s and %s must be supplied together", utils.OverrideBaseFeeTreasuryTime.Name, utils.OverrideBaseFeeTreasury.Name)
+		}
+		v := ctx.Uint64(utils.OverrideBaseFeeTreasuryTime.Name)
+		address := ctx.String(utils.OverrideBaseFeeTreasury.Name)
+		if !common.IsHexAddress(address) || common.HexToAddress(address) == (common.Address{}) {
+			utils.Fatalf("invalid %s address: %s", utils.OverrideBaseFeeTreasury.Name, address)
+		}
+		a := common.HexToAddress(address)
+		overrides.OverrideBaseFeeTreasuryTime = &v
+		overrides.OverrideBaseFeeTreasury = &a
 	}
 
 	chaindb := utils.MakeChainDatabase(ctx, stack, false)

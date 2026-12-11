@@ -1012,6 +1012,9 @@ func (api *ConsensusAPI) newPayload(ctx context.Context, params engine.Executabl
 	// Stash away the last update to warn the user if the beacon client goes offline
 	api.lastNewPayloadUpdate.Store(time.Now().Unix())
 
+	if err := core.CheckBluuCarrier(api.eth.BlockChain().Config(), block); err != nil {
+		return api.invalid(err, nil), nil
+	}
 	// If we already have the block locally, ignore the entire execution and just
 	// return a fake success.
 	if block := api.eth.BlockChain().GetBlockByHash(params.BlockHash); block != nil {
@@ -1058,6 +1061,9 @@ func (api *ConsensusAPI) newPayload(ctx context.Context, params engine.Executabl
 	proofs, err := api.eth.BlockChain().InsertBlockWithoutSetHead(ctx, block, witness)
 	processingTime := time.Since(start)
 	if err != nil {
+		if errors.Is(err, core.ErrBluuContext) {
+			return engine.PayloadStatusV1{Status: engine.SYNCING}, nil
+		}
 		log.Warn("NewPayload: inserting block failed", "error", err)
 
 		// If this block was also built locally, its local build succeeded while
@@ -1304,6 +1310,9 @@ func (api *ConsensusAPI) ExchangeCapabilities(caps []string) []string {
 	ourCaps := make([]string, 0, valueT.NumMethod())
 	for i := 0; i < valueT.NumMethod(); i++ {
 		name := []rune(valueT.Method(i).Name)
+		if string(name) == "SetBluuApprovalContextV1" && (api.eth.BlockChain().Config().BluuApproval == nil || api.eth.BlockChain().Config().BluuApproval.HASeats()) {
+			continue
+		}
 		if string(name) == "ExchangeCapabilities" {
 			continue
 		}
@@ -1390,6 +1399,7 @@ func getBody(block *types.Block) *engine.ExecutionPayloadBody {
 	}
 
 	var result engine.ExecutionPayloadBody
+	result.BluuApprovalBundle = engine.BluuWireBundle(block.Body().BluuApprovalBundle)
 
 	result.TransactionData = make([]hexutil.Bytes, len(block.Transactions()))
 	for j, tx := range block.Transactions() {

@@ -2,6 +2,12 @@
 
 Golang execution layer implementation of the Ethereum protocol.
 
+## Bluu Chain
+
+Build this branch with Go 1.25 or later and a C compiler (`make geth`). Use it with [Bluu Chain Teku](https://github.com/techbank-global/teku/tree/custom-chain) to launch a fresh network. Choose a new chain ID and configure the execution genesis and consensus network together. Initialize an empty data directory with `build/bin/geth --datadir <data-dir> init <execution-genesis.json>` and run with the chosen network ID and peers for that network. Configure the Engine API and Teku with the same JWT secret. Do not reuse the old test fleet’s data directories or genesis.
+
+Bluu Chain's genesis config pins the base-fee floor and enables routing base fees to the configured treasury.
+
 [![API Reference](
 https://pkg.go.dev/badge/github.com/ethereum/go-ethereum
 )](https://pkg.go.dev/github.com/ethereum/go-ethereum?tab=doc)

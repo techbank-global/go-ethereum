@@ -302,6 +302,8 @@ func (c *Clique) verifyHeader(chain consensus.ChainHeaderReader, header *types.H
 	}
 	// Verify the non-existence of cancun-specific header fields
 	switch {
+	case header.BluuApprovalRoot != nil:
+		return errors.New("unexpected Bluu approval root before merge")
 	case header.ExcessBlobGas != nil:
 		return fmt.Errorf("invalid excessBlobGas: have %d, expected nil", *header.ExcessBlobGas)
 	case header.BlobGasUsed != nil:

@@ -62,7 +62,7 @@ func (n *BlockNonce) UnmarshalText(input []byte) error {
 }
 
 //go:generate go run github.com/fjl/gencodec -type Header -field-override headerMarshaling -out gen_header_json.go
-//go:generate go run ../../rlp/rlpgen -type Header -out gen_header_rlp.go
+//go:generate go run ../../rlp/rlpgen -type EthereumHeaderRLP -out gen_header_rlp.go
 
 // Header represents a block header in the Ethereum blockchain.
 type Header struct {
@@ -104,7 +104,8 @@ type Header struct {
 	BlockAccessListHash *common.Hash `json:"blockAccessListHash" rlp:"optional"`
 
 	// SlotNumber was added by EIP-7843 and is ignored in legacy headers.
-	SlotNumber *uint64 `json:"slotNumber" rlp:"optional"`
+	SlotNumber       *uint64      `json:"slotNumber" rlp:"optional"`
+	BluuApprovalRoot *common.Hash `json:"bluuApprovalRoot,omitempty" rlp:"-"`
 }
 
 // field type overrides for gencodec
@@ -170,7 +171,7 @@ func (h *Header) EmptyBody() bool {
 	var (
 		emptyWithdrawals = h.WithdrawalsHash == nil || *h.WithdrawalsHash == EmptyWithdrawalsHash
 	)
-	return h.TxHash == EmptyTxsHash && h.UncleHash == EmptyUncleHash && emptyWithdrawals
+	return h.BluuApprovalRoot == nil && h.TxHash == EmptyTxsHash && h.UncleHash == EmptyUncleHash && emptyWithdrawals
 }
 
 // EmptyReceipts returns true if there are no receipts for this header/block.
@@ -181,9 +182,10 @@ func (h *Header) EmptyReceipts() bool {
 // Body is a simple (mutable, non-safe) data container for storing and moving
 // a block's data contents (transactions and uncles) together.
 type Body struct {
-	Transactions []*Transaction
-	Uncles       []*Header
-	Withdrawals  []*Withdrawal `rlp:"optional"`
+	Transactions       []*Transaction
+	Uncles             []*Header
+	Withdrawals        []*Withdrawal `rlp:"optional"`
+	BluuApprovalBundle [][]byte      `rlp:"optional"`
 }
 
 // Block represents an Ethereum block.
@@ -208,6 +210,7 @@ type Block struct {
 	uncles       []*Header
 	transactions Transactions
 	withdrawals  Withdrawals
+	approvals    [][]byte
 	accessList   *bal.BlockAccessList
 
 	// caches
@@ -228,10 +231,11 @@ type Block struct {
 
 // "external" block encoding. used for eth protocol, etc.
 type extblock struct {
-	Header      *Header
-	Txs         []*Transaction
-	Uncles      []*Header
-	Withdrawals []*Withdrawal `rlp:"optional"`
+	Header             *Header
+	Txs                []*Transaction
+	Uncles             []*Header
+	Withdrawals        []*Withdrawal `rlp:"optional"`
+	BluuApprovalBundle [][]byte      `rlp:"optional"`
 }
 
 // NewBlock creates a new block. The input data is copied, changes to header and to the
@@ -252,6 +256,7 @@ func NewBlock(header *Header, body *Body, receipts []*Receipt, hasher ListHasher
 		uncles      = body.Uncles
 		withdrawals = body.Withdrawals
 	)
+	b.approvals = cloneApprovalBundle(body.BluuApprovalBundle)
 	b.header.DeriveBodyFields(body, receipts, hasher)
 
 	if len(txs) != 0 {
@@ -345,6 +350,10 @@ func CopyHeader(h *Header) *Header {
 		cpy.BlockAccessListHash = new(common.Hash)
 		*cpy.BlockAccessListHash = *h.BlockAccessListHash
 	}
+	if h.BluuApprovalRoot != nil {
+		v := *h.BluuApprovalRoot
+		cpy.BluuApprovalRoot = &v
+	}
 	if h.SlotNumber != nil {
 		cpy.SlotNumber = new(uint64)
 		*cpy.SlotNumber = *h.SlotNumber
@@ -360,6 +369,7 @@ func (b *Block) DecodeRLP(s *rlp.Stream) error {
 		return err
 	}
 	b.header, b.uncles, b.transactions, b.withdrawals = eb.Header, eb.Uncles, eb.Txs, eb.Withdrawals
+	b.approvals = eb.BluuApprovalBundle
 	b.size.Store(rlp.ListSize(size))
 	return nil
 }
@@ -367,17 +377,18 @@ func (b *Block) DecodeRLP(s *rlp.Stream) error {
 // EncodeRLP serializes a block as RLP.
 func (b *Block) EncodeRLP(w io.Writer) error {
 	return rlp.Encode(w, &extblock{
-		Header:      b.header,
-		Txs:         b.transactions,
-		Uncles:      b.uncles,
-		Withdrawals: b.withdrawals,
+		Header:             b.header,
+		Txs:                b.transactions,
+		Uncles:             b.uncles,
+		Withdrawals:        b.withdrawals,
+		BluuApprovalBundle: b.approvals,
 	})
 }
 
 // Body returns the non-header content of the block.
 // Note the returned data is not an independent copy.
 func (b *Block) Body() *Body {
-	return &Body{b.transactions, b.uncles, b.withdrawals}
+	return &Body{b.transactions, b.uncles, b.withdrawals, b.approvals}
 }
 
 // Accessors for body data. These do not return a copy because the content
@@ -451,6 +462,13 @@ func (b *Block) BlobGasUsed() *uint64 {
 	return blobGasUsed
 }
 
+func (b *Block) BluuRoot() *common.Hash {
+	if h := b.header.BluuApprovalRoot; h != nil {
+		v := *h
+		return &v
+	}
+	return nil
+}
 func (b *Block) SlotNumber() *uint64 {
 	var slotNum *uint64
 	if b.header.SlotNumber != nil {
@@ -559,6 +577,7 @@ func (b *Block) WithSeal(header *Header) *Block {
 		transactions:    b.transactions,
 		uncles:          b.uncles,
 		withdrawals:     b.withdrawals,
+		approvals:       b.approvals,
 		accessList:      b.accessList,
 		txHash:          b.txHash,
 		withdrawalsHash: b.withdrawalsHash,
@@ -573,6 +592,7 @@ func (b *Block) WithBody(body Body) *Block {
 		transactions: slices.Clone(body.Transactions),
 		uncles:       slices.Clone(body.Uncles),
 		withdrawals:  slices.Clone(body.Withdrawals),
+		approvals:    cloneApprovalBundle(body.BluuApprovalBundle),
 		accessList:   b.accessList,
 	}
 	for i := range body.Uncles {
@@ -595,6 +615,7 @@ func (b *Block) WithAccessListUnsafe(accessList *bal.BlockAccessList) *Block {
 		transactions:    b.transactions,
 		uncles:          b.uncles,
 		withdrawals:     b.withdrawals,
+		approvals:       b.approvals,
 		accessList:      accessList,
 		txHash:          b.txHash,
 		withdrawalsHash: b.withdrawalsHash,

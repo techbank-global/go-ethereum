@@ -267,6 +267,16 @@ var (
 		Usage:    "Manually specify the bpo2 fork timestamp, overriding the bundled setting",
 		Category: flags.EthCategory,
 	}
+	OverrideBaseFeeTreasuryTime = &cli.Uint64Flag{
+		Name:     "override.basefee-treasury-time",
+		Usage:    "Manually specify the base-fee treasury activation timestamp",
+		Category: flags.EthCategory,
+	}
+	OverrideBaseFeeTreasury = &cli.StringFlag{
+		Name:     "override.basefee-treasury",
+		Usage:    "Manually specify the base-fee treasury address",
+		Category: flags.EthCategory,
+	}
 	OverrideGenesisFlag = &cli.StringFlag{
 		Name:     "override.genesis",
 		Usage:    "Load genesis block and configuration from file at this path",

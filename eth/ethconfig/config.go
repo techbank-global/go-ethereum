@@ -213,6 +213,11 @@ type Config struct {
 	// OverrideBPO2 (TODO: remove after the fork)
 	OverrideBPO2 *uint64 `toml:",omitempty"`
 
+	// OverrideBaseFeeTreasuryTime applies a paired base-fee treasury activation override.
+	OverrideBaseFeeTreasuryTime *uint64 `toml:",omitempty"`
+	// OverrideBaseFeeTreasury applies a paired base-fee treasury address override.
+	OverrideBaseFeeTreasury *common.Address `toml:"-"`
+
 	// EIP-7966: eth_sendRawTransactionSync timeouts
 	TxSyncDefaultTimeout time.Duration `toml:",omitempty"`
 	TxSyncMaxTimeout     time.Duration `toml:",omitempty"`

@@ -43,6 +43,12 @@ import (
 //
 // TODO(karalabe): Would be nice to resolve both issues above somehow and move it.
 func ExecuteStateless(ctx context.Context, config *params.ChainConfig, vmconfig vm.Config, block *types.Block, witness *stateless.Witness) (common.Hash, common.Hash, error) {
+	if err := CheckBluuCarrier(config, block); err != nil {
+		return common.Hash{}, common.Hash{}, err
+	}
+	if config.IsBluuApproval(block.NumberU64(), block.Time()) {
+		return common.Hash{}, common.Hash{}, ErrBluuContext
+	}
 	// Sanity check if the supplied block accidentally contains a set root or
 	// receipt hash. If so, be very loud, but still continue.
 	if block.Root() != (common.Hash{}) {

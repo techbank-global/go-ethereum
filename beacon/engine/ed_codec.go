@@ -17,27 +17,31 @@ var _ = (*executableDataMarshaling)(nil)
 // MarshalJSON marshals as JSON.
 func (e ExecutableData) MarshalJSON() ([]byte, error) {
 	type ExecutableData struct {
-		ParentHash      common.Hash         `json:"parentHash"    gencodec:"required"`
-		FeeRecipient    common.Address      `json:"feeRecipient"  gencodec:"required"`
-		StateRoot       common.Hash         `json:"stateRoot"     gencodec:"required"`
-		ReceiptsRoot    common.Hash         `json:"receiptsRoot"  gencodec:"required"`
-		LogsBloom       hexutil.Bytes       `json:"logsBloom"     gencodec:"required"`
-		Random          common.Hash         `json:"prevRandao"    gencodec:"required"`
-		Number          hexutil.Uint64      `json:"blockNumber"   gencodec:"required"`
-		GasLimit        hexutil.Uint64      `json:"gasLimit"      gencodec:"required"`
-		GasUsed         hexutil.Uint64      `json:"gasUsed"       gencodec:"required"`
-		Timestamp       hexutil.Uint64      `json:"timestamp"     gencodec:"required"`
-		ExtraData       hexutil.Bytes       `json:"extraData"     gencodec:"required"`
-		BaseFeePerGas   *hexutil.Big        `json:"baseFeePerGas" gencodec:"required"`
-		BlockHash       common.Hash         `json:"blockHash"     gencodec:"required"`
-		Transactions    []hexutil.Bytes     `json:"transactions"  gencodec:"required"`
-		Withdrawals     []*types.Withdrawal `json:"withdrawals"`
-		BlobGasUsed     *hexutil.Uint64     `json:"blobGasUsed"`
-		ExcessBlobGas   *hexutil.Uint64     `json:"excessBlobGas"`
-		BlockAccessList hexutil.Bytes       `json:"blockAccessList,omitempty"`
-		SlotNumber      *hexutil.Uint64     `json:"slotNumber,omitempty"`
+		BluuApprovalRoot   *common.Hash        `json:"bluuApprovalRoot,omitempty"`
+		BluuApprovalBundle *[]hexutil.Bytes    `json:"bluuApprovalBundle,omitempty"`
+		ParentHash         common.Hash         `json:"parentHash"    gencodec:"required"`
+		FeeRecipient       common.Address      `json:"feeRecipient"  gencodec:"required"`
+		StateRoot          common.Hash         `json:"stateRoot"     gencodec:"required"`
+		ReceiptsRoot       common.Hash         `json:"receiptsRoot"  gencodec:"required"`
+		LogsBloom          hexutil.Bytes       `json:"logsBloom"     gencodec:"required"`
+		Random             common.Hash         `json:"prevRandao"    gencodec:"required"`
+		Number             hexutil.Uint64      `json:"blockNumber"   gencodec:"required"`
+		GasLimit           hexutil.Uint64      `json:"gasLimit"      gencodec:"required"`
+		GasUsed            hexutil.Uint64      `json:"gasUsed"       gencodec:"required"`
+		Timestamp          hexutil.Uint64      `json:"timestamp"     gencodec:"required"`
+		ExtraData          hexutil.Bytes       `json:"extraData"     gencodec:"required"`
+		BaseFeePerGas      *hexutil.Big        `json:"baseFeePerGas" gencodec:"required"`
+		BlockHash          common.Hash         `json:"blockHash"     gencodec:"required"`
+		Transactions       []hexutil.Bytes     `json:"transactions"  gencodec:"required"`
+		Withdrawals        []*types.Withdrawal `json:"withdrawals"`
+		BlobGasUsed        *hexutil.Uint64     `json:"blobGasUsed"`
+		ExcessBlobGas      *hexutil.Uint64     `json:"excessBlobGas"`
+		BlockAccessList    hexutil.Bytes       `json:"blockAccessList,omitempty"`
+		SlotNumber         *hexutil.Uint64     `json:"slotNumber,omitempty"`
 	}
 	var enc ExecutableData
+	enc.BluuApprovalRoot = e.BluuApprovalRoot
+	enc.BluuApprovalBundle = e.BluuApprovalBundle
 	enc.ParentHash = e.ParentHash
 	enc.FeeRecipient = e.FeeRecipient
 	enc.StateRoot = e.StateRoot
@@ -68,25 +72,27 @@ func (e ExecutableData) MarshalJSON() ([]byte, error) {
 // UnmarshalJSON unmarshals from JSON.
 func (e *ExecutableData) UnmarshalJSON(input []byte) error {
 	type ExecutableData struct {
-		ParentHash      *common.Hash        `json:"parentHash"    gencodec:"required"`
-		FeeRecipient    *common.Address     `json:"feeRecipient"  gencodec:"required"`
-		StateRoot       *common.Hash        `json:"stateRoot"     gencodec:"required"`
-		ReceiptsRoot    *common.Hash        `json:"receiptsRoot"  gencodec:"required"`
-		LogsBloom       *hexutil.Bytes      `json:"logsBloom"     gencodec:"required"`
-		Random          *common.Hash        `json:"prevRandao"    gencodec:"required"`
-		Number          *hexutil.Uint64     `json:"blockNumber"   gencodec:"required"`
-		GasLimit        *hexutil.Uint64     `json:"gasLimit"      gencodec:"required"`
-		GasUsed         *hexutil.Uint64     `json:"gasUsed"       gencodec:"required"`
-		Timestamp       *hexutil.Uint64     `json:"timestamp"     gencodec:"required"`
-		ExtraData       *hexutil.Bytes      `json:"extraData"     gencodec:"required"`
-		BaseFeePerGas   *hexutil.Big        `json:"baseFeePerGas" gencodec:"required"`
-		BlockHash       *common.Hash        `json:"blockHash"     gencodec:"required"`
-		Transactions    []hexutil.Bytes     `json:"transactions"  gencodec:"required"`
-		Withdrawals     []*types.Withdrawal `json:"withdrawals"`
-		BlobGasUsed     *hexutil.Uint64     `json:"blobGasUsed"`
-		ExcessBlobGas   *hexutil.Uint64     `json:"excessBlobGas"`
-		BlockAccessList *hexutil.Bytes      `json:"blockAccessList,omitempty"`
-		SlotNumber      *hexutil.Uint64     `json:"slotNumber,omitempty"`
+		BluuApprovalRoot   *common.Hash        `json:"bluuApprovalRoot,omitempty"`
+		BluuApprovalBundle *[]hexutil.Bytes    `json:"bluuApprovalBundle,omitempty"`
+		ParentHash         *common.Hash        `json:"parentHash"    gencodec:"required"`
+		FeeRecipient       *common.Address     `json:"feeRecipient"  gencodec:"required"`
+		StateRoot          *common.Hash        `json:"stateRoot"     gencodec:"required"`
+		ReceiptsRoot       *common.Hash        `json:"receiptsRoot"  gencodec:"required"`
+		LogsBloom          *hexutil.Bytes      `json:"logsBloom"     gencodec:"required"`
+		Random             *common.Hash        `json:"prevRandao"    gencodec:"required"`
+		Number             *hexutil.Uint64     `json:"blockNumber"   gencodec:"required"`
+		GasLimit           *hexutil.Uint64     `json:"gasLimit"      gencodec:"required"`
+		GasUsed            *hexutil.Uint64     `json:"gasUsed"       gencodec:"required"`
+		Timestamp          *hexutil.Uint64     `json:"timestamp"     gencodec:"required"`
+		ExtraData          *hexutil.Bytes      `json:"extraData"     gencodec:"required"`
+		BaseFeePerGas      *hexutil.Big        `json:"baseFeePerGas" gencodec:"required"`
+		BlockHash          *common.Hash        `json:"blockHash"     gencodec:"required"`
+		Transactions       []hexutil.Bytes     `json:"transactions"  gencodec:"required"`
+		Withdrawals        []*types.Withdrawal `json:"withdrawals"`
+		BlobGasUsed        *hexutil.Uint64     `json:"blobGasUsed"`
+		ExcessBlobGas      *hexutil.Uint64     `json:"excessBlobGas"`
+		BlockAccessList    *hexutil.Bytes      `json:"blockAccessList,omitempty"`
+		SlotNumber         *hexutil.Uint64     `json:"slotNumber,omitempty"`
 	}
 	var dec ExecutableData
 	if err := json.Unmarshal(input, &dec); err != nil {
@@ -95,6 +101,8 @@ func (e *ExecutableData) UnmarshalJSON(input []byte) error {
 	if dec.ParentHash == nil {
 		return errors.New("missing required field 'parentHash' for ExecutableData")
 	}
+	e.BluuApprovalRoot = dec.BluuApprovalRoot
+	e.BluuApprovalBundle = dec.BluuApprovalBundle
 	e.ParentHash = *dec.ParentHash
 	if dec.FeeRecipient == nil {
 		return errors.New("missing required field 'feeRecipient' for ExecutableData")

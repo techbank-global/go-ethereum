@@ -188,6 +188,9 @@ func New(stack *node.Node, config *ethconfig.Config) (*Ethereum, error) {
 	if err != nil {
 		return nil, err
 	}
+	if chainConfig.BluuApproval != nil && config.SyncMode != ethconfig.FullSync {
+		return nil, fmt.Errorf("Bluu requires --syncmode full")
+	}
 	engine, err := ethconfig.CreateConsensusEngine(chainConfig, chainDb)
 	if err != nil {
 		return nil, err
@@ -288,6 +291,10 @@ func New(stack *node.Node, config *ethconfig.Config) (*Ethereum, error) {
 	}
 	if config.OverrideBPO2 != nil {
 		overrides.OverrideBPO2 = config.OverrideBPO2
+	}
+	if config.OverrideBaseFeeTreasuryTime != nil || config.OverrideBaseFeeTreasury != nil {
+		overrides.OverrideBaseFeeTreasuryTime = config.OverrideBaseFeeTreasuryTime
+		overrides.OverrideBaseFeeTreasury = config.OverrideBaseFeeTreasury
 	}
 	options.Overrides = &overrides
 

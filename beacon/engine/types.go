@@ -90,25 +90,27 @@ type payloadAttributesMarshaling struct {
 
 // ExecutableData is the data necessary to execute an EL payload.
 type ExecutableData struct {
-	ParentHash      common.Hash         `json:"parentHash"    gencodec:"required"`
-	FeeRecipient    common.Address      `json:"feeRecipient"  gencodec:"required"`
-	StateRoot       common.Hash         `json:"stateRoot"     gencodec:"required"`
-	ReceiptsRoot    common.Hash         `json:"receiptsRoot"  gencodec:"required"`
-	LogsBloom       []byte              `json:"logsBloom"     gencodec:"required"`
-	Random          common.Hash         `json:"prevRandao"    gencodec:"required"`
-	Number          uint64              `json:"blockNumber"   gencodec:"required"`
-	GasLimit        uint64              `json:"gasLimit"      gencodec:"required"`
-	GasUsed         uint64              `json:"gasUsed"       gencodec:"required"`
-	Timestamp       uint64              `json:"timestamp"     gencodec:"required"`
-	ExtraData       []byte              `json:"extraData"     gencodec:"required"`
-	BaseFeePerGas   *big.Int            `json:"baseFeePerGas" gencodec:"required"`
-	BlockHash       common.Hash         `json:"blockHash"     gencodec:"required"`
-	Transactions    [][]byte            `json:"transactions"  gencodec:"required"`
-	Withdrawals     []*types.Withdrawal `json:"withdrawals"`
-	BlobGasUsed     *uint64             `json:"blobGasUsed"`
-	ExcessBlobGas   *uint64             `json:"excessBlobGas"`
-	BlockAccessList []byte              `json:"blockAccessList,omitempty"`
-	SlotNumber      *uint64             `json:"slotNumber,omitempty"`
+	BluuApprovalRoot   *common.Hash        `json:"bluuApprovalRoot,omitempty"`
+	BluuApprovalBundle *[]hexutil.Bytes    `json:"bluuApprovalBundle,omitempty"`
+	ParentHash         common.Hash         `json:"parentHash"    gencodec:"required"`
+	FeeRecipient       common.Address      `json:"feeRecipient"  gencodec:"required"`
+	StateRoot          common.Hash         `json:"stateRoot"     gencodec:"required"`
+	ReceiptsRoot       common.Hash         `json:"receiptsRoot"  gencodec:"required"`
+	LogsBloom          []byte              `json:"logsBloom"     gencodec:"required"`
+	Random             common.Hash         `json:"prevRandao"    gencodec:"required"`
+	Number             uint64              `json:"blockNumber"   gencodec:"required"`
+	GasLimit           uint64              `json:"gasLimit"      gencodec:"required"`
+	GasUsed            uint64              `json:"gasUsed"       gencodec:"required"`
+	Timestamp          uint64              `json:"timestamp"     gencodec:"required"`
+	ExtraData          []byte              `json:"extraData"     gencodec:"required"`
+	BaseFeePerGas      *big.Int            `json:"baseFeePerGas" gencodec:"required"`
+	BlockHash          common.Hash         `json:"blockHash"     gencodec:"required"`
+	Transactions       [][]byte            `json:"transactions"  gencodec:"required"`
+	Withdrawals        []*types.Withdrawal `json:"withdrawals"`
+	BlobGasUsed        *uint64             `json:"blobGasUsed"`
+	ExcessBlobGas      *uint64             `json:"excessBlobGas"`
+	BlockAccessList    []byte              `json:"blockAccessList,omitempty"`
+	SlotNumber         *uint64             `json:"slotNumber,omitempty"`
 }
 
 // JSON type overrides for executableData.
@@ -412,6 +414,7 @@ func executableDataToBlock(data ExecutableData, txs []*types.Transaction, versio
 		ParentBeaconRoot:    beaconRoot,
 		RequestsHash:        requestsHash,
 		SlotNumber:          data.SlotNumber,
+		BluuApprovalRoot:    data.BluuApprovalRoot,
 		BlockAccessListHash: blockAccessListHash,
 	}
 	// The transaction and withdrawal roots are derived from the body. Only
@@ -419,6 +422,12 @@ func executableDataToBlock(data ExecutableData, txs []*types.Transaction, versio
 	// ExecutableData before withdrawals are enabled by marshaling Withdrawals
 	// as the json null value.
 	body := types.Body{Transactions: txs, Uncles: nil, Withdrawals: data.Withdrawals}
+	if data.BluuApprovalBundle != nil {
+		body.BluuApprovalBundle = make([][]byte, len(*data.BluuApprovalBundle))
+		for i, v := range *data.BluuApprovalBundle {
+			body.BluuApprovalBundle[i] = v
+		}
+	}
 	return types.NewBlockFromBody(header, body, trie.NewStackTrie(nil)), nil
 }
 
@@ -445,24 +454,26 @@ func attachAccessList(block *types.Block, data ExecutableData) (*types.Block, er
 // fields from the given block. It assumes the given block is post-merge block.
 func BlockToExecutableData(block *types.Block, fees *big.Int, sidecars []*types.BlobTxSidecar, requests [][]byte) *ExecutionPayloadEnvelope {
 	data := &ExecutableData{
-		BlockHash:     block.Hash(),
-		ParentHash:    block.ParentHash(),
-		FeeRecipient:  block.Coinbase(),
-		StateRoot:     block.Root(),
-		Number:        block.NumberU64(),
-		GasLimit:      block.GasLimit(),
-		GasUsed:       block.GasUsed(),
-		BaseFeePerGas: block.BaseFee(),
-		Timestamp:     block.Time(),
-		ReceiptsRoot:  block.ReceiptHash(),
-		LogsBloom:     block.Bloom().Bytes(),
-		Transactions:  encodeTransactions(block.Transactions()),
-		Random:        block.MixDigest(),
-		ExtraData:     block.Extra(),
-		Withdrawals:   block.Withdrawals(),
-		BlobGasUsed:   block.BlobGasUsed(),
-		ExcessBlobGas: block.ExcessBlobGas(),
-		SlotNumber:    block.SlotNumber(),
+		BluuApprovalBundle: BluuWireBundle(block.Body().BluuApprovalBundle),
+		BlockHash:          block.Hash(),
+		ParentHash:         block.ParentHash(),
+		FeeRecipient:       block.Coinbase(),
+		StateRoot:          block.Root(),
+		Number:             block.NumberU64(),
+		GasLimit:           block.GasLimit(),
+		GasUsed:            block.GasUsed(),
+		BaseFeePerGas:      block.BaseFee(),
+		Timestamp:          block.Time(),
+		ReceiptsRoot:       block.ReceiptHash(),
+		LogsBloom:          block.Bloom().Bytes(),
+		Transactions:       encodeTransactions(block.Transactions()),
+		Random:             block.MixDigest(),
+		ExtraData:          block.Extra(),
+		Withdrawals:        block.Withdrawals(),
+		BlobGasUsed:        block.BlobGasUsed(),
+		ExcessBlobGas:      block.ExcessBlobGas(),
+		SlotNumber:         block.SlotNumber(),
+		BluuApprovalRoot:   block.BluuRoot(),
 	}
 	if al := block.AccessList(); al != nil {
 		var buf bytes.Buffer
@@ -507,8 +518,9 @@ func BlockToExecutableData(block *types.Block, fees *big.Int, sidecars []*types.
 
 // ExecutionPayloadBody is used in the response to GetPayloadBodiesByHash and GetPayloadBodiesByRange
 type ExecutionPayloadBody struct {
-	TransactionData []hexutil.Bytes     `json:"transactions"`
-	Withdrawals     []*types.Withdrawal `json:"withdrawals"`
+	BluuApprovalBundle *[]hexutil.Bytes    `json:"bluuApprovalBundle,omitempty"`
+	TransactionData    []hexutil.Bytes     `json:"transactions"`
+	Withdrawals        []*types.Withdrawal `json:"withdrawals"`
 }
 
 // ExecutionPayloadBodyV2 extends ExecutionPayloadBody with the block access list.

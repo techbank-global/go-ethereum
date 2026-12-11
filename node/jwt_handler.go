@@ -17,6 +17,7 @@
 package node
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"time"
@@ -25,6 +26,14 @@ import (
 )
 
 const jwtExpiryTimeout = 60 * time.Second
+
+type jwtAuthenticatedKey struct{}
+
+// JWTAuthenticated reports whether the HTTP Engine middleware verified this request.
+func JWTAuthenticated(ctx context.Context) bool {
+	v, _ := ctx.Value(jwtAuthenticatedKey{}).(bool)
+	return v
+}
 
 type jwtHandler struct {
 	keyFunc func(token *jwt.Token) (interface{}, error)
@@ -75,6 +84,6 @@ func (handler *jwtHandler) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	case time.Until(claims.IssuedAt.Time) > jwtExpiryTimeout:
 		http.Error(out, "future token", http.StatusUnauthorized)
 	default:
-		handler.next.ServeHTTP(out, r)
+		handler.next.ServeHTTP(out, r.WithContext(context.WithValue(r.Context(), jwtAuthenticatedKey{}, true)))
 	}
 }
