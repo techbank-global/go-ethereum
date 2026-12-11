@@ -17,6 +17,7 @@
 package downloader
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -30,6 +31,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/consensus/ethash"
 	"github.com/ethereum/go-ethereum/core"
+	"github.com/ethereum/go-ethereum/core/bluuapproval"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/core/types/bal"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -104,6 +106,80 @@ func dummyPeer(id string) *peerConnection {
 		lackingBAL: make(map[common.Hash]struct{}),
 	}
 	return p
+}
+
+func TestBluuV3LivenessPeerBody(t *testing.T) {
+	record, err := bluuapproval.EncodeDynamicLiveness([]bluuapproval.DynamicVote{{SeatID: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name     string
+		bundle   [][]byte
+		wantRoot common.Hash
+		ok       bool
+	}{
+		{"liveness", [][]byte{record}, types.BluuBundleRoot([][]byte{record}), true},
+		{"empty", [][]byte{}, types.EmptyBluuBundleRoot, true},
+		{"missing", nil, types.BluuBundleRoot([][]byte{record}), false},
+		{"wrong commitment", [][]byte{record}, types.EmptyBluuBundleRoot, false},
+		{"not liveness", [][]byte{{2}}, types.BluuBundleRoot([][]byte{{2}}), false},
+		{"two records", [][]byte{record, record}, types.BluuBundleRoot([][]byte{record, record}), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &types.Header{Number: big.NewInt(1), Difficulty: new(big.Int), TxHash: types.EmptyTxsHash,
+				UncleHash: types.EmptyUncleHash, ReceiptHash: types.EmptyReceiptsHash,
+				WithdrawalsHash: &types.EmptyWithdrawalsHash, BluuApprovalRoot: &tc.wantRoot}
+			withdrawals, err := rlp.EncodeToRawList([]*types.Withdrawal{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := eth.BlockBody{Withdrawals: &withdrawals}
+			if tc.bundle != nil {
+				records, err := rlp.EncodeToRawList(tc.bundle)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body.BluuApprovalBundle = &records
+			}
+			wire, err := rlp.EncodeToBytes(eth.BlockBodiesResponse{body})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var inbound eth.BlockBodiesResponse
+			if err := rlp.DecodeBytes(wire, &inbound); err != nil {
+				t.Fatal(err)
+			}
+			q := newQueue(10, 10)
+			q.Prepare(1, FullSync)
+			q.Schedule([]*types.Header{h}, []common.Hash{h.Hash()}, 1)
+			const peer = "bluu-rehearsal-peer"
+			if req, _, _ := q.ReserveBodies(dummyPeer(peer), 1); req == nil || len(req.Headers) != 1 {
+				t.Fatal("approval root must schedule a body download even without transactions")
+			}
+			n, err := q.DeliverBodies(peer, eth.BlockBodyHashes{
+				TransactionRoots: []common.Hash{h.TxHash}, UncleHashes: []common.Hash{h.UncleHash}, WithdrawalRoots: []common.Hash{types.EmptyWithdrawalsHash},
+			}, inbound)
+			if !tc.ok {
+				if err == nil || n != 0 {
+					t.Fatalf("unexpected acceptance: %d %v", n, err)
+				}
+				return
+			}
+			if err != nil || n != 1 {
+				t.Fatalf("valid committed peer body rejected: %d %v", n, err)
+			}
+			results := q.Results(false)
+			if len(results) != 1 || results[0].BluuApprovalBundle == nil || len(results[0].BluuApprovalBundle) != len(tc.bundle) {
+				t.Fatal("lost approval carrier during peer body delivery")
+			}
+			for i, got := range results[0].BluuApprovalBundle {
+				if !bytes.Equal(got, tc.bundle[i]) {
+					t.Fatal("peer delivery changed approval record")
+				}
+			}
+		})
+	}
 }
 
 func TestBasics(t *testing.T) {

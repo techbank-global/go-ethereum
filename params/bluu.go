@@ -42,7 +42,7 @@ func (c *ChainConfig) validateBluuApproval() error {
 	if a == nil {
 		return nil
 	}
-	if a.HADynamic() {
+	if a.HADynamic() && !allowBluuPrivateRehearsal(c) {
 		// Do not unlock solely because the clients and registry compile.
 		return ErrBluuHADynamicUnreleased
 	}
@@ -50,6 +50,10 @@ func (c *ChainConfig) validateBluuApproval() error {
 		return errors.New("Bluu requires a nonzero registry, positive uint64 chain ID and Cancun by activation")
 	}
 	switch a.Mode {
+	case BluuHADynamic:
+		if a.RegistryCodeHash == (common.Hash{}) || a.CommitteeSize != 0 || a.Quorum != 0 {
+			return errors.New("Bluu v3 requires a registry runtime code hash and no fixed committee or quorum")
+		}
 	case BluuHAOnly, BluuHAEth:
 		if a.CommitteeSize != 0 || a.Quorum != 0 {
 			return errors.New("HA-only has fixed 3-of-5 quorum; do not configure regular committee fields")

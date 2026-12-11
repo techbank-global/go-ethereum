@@ -189,13 +189,27 @@ func (ec *Client) getBlock(ctx context.Context, method string, args ...interface
 	}
 	var approvals [][]byte
 	if root := head.BluuApprovalRoot; root != nil {
-		if body.BluuApprovalBundle == nil || len(body.BluuApprovalBundle) != len(body.Transactions) || len(body.BluuApprovalBundle) > types.MaxBluuRecords {
+		liveness := len(body.Transactions) == 0 && len(body.BluuApprovalBundle) == 1
+		if body.BluuApprovalBundle == nil || (!liveness && len(body.BluuApprovalBundle) != len(body.Transactions)) || len(body.BluuApprovalBundle) > types.MaxBluuRecords {
 			return nil, errors.New("invalid Bluu approval count")
 		}
 		approvals = make([][]byte, len(body.BluuApprovalBundle))
+		remaining := types.MaxBluuBytes
 		for i, v := range body.BluuApprovalBundle {
-			if len(v) != 195 && len(v) != bluuapproval.EthProofSize {
-				return nil, errors.New("invalid HA approval size")
+			if len(v) > remaining {
+				return nil, errors.New("oversized Bluu approval bundle")
+			}
+			remaining -= len(v)
+			// The block RPC has no chain config or parent registry state. Check
+			// the carrier and commitment, not the signatures or quorum.
+			if liveness {
+				if _, err := bluuapproval.DecodeDynamicLiveness(v); err != nil {
+					return nil, err
+				}
+			} else if len(v) != 195 && len(v) != bluuapproval.EthProofSize {
+				if _, err := bluuapproval.DecodeDynamicProof(v); err != nil {
+					return nil, err
+				}
 			}
 			approvals[i] = v
 		}

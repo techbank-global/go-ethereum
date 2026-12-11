@@ -113,8 +113,8 @@ func newPayload(empty *types.Block, emptyRequests [][]byte, witness *stateless.W
 	return payload
 }
 
-// update updates the full-block with latest built version. It returns true if
-// the update was accepted (i.e. the new block has higher fees than the previous).
+// update keeps the higher-fee build, or an equal-fee empty build with more
+// verified Bluu liveness votes.
 func (payload *Payload) update(r *newPayloadResult, elapsed time.Duration) (result bool) {
 	payload.lock.Lock()
 	defer payload.lock.Unlock()
@@ -124,10 +124,16 @@ func (payload *Payload) update(r *newPayloadResult, elapsed time.Duration) (resu
 		return false // reject stale update
 	default:
 	}
-	// Ensure the newly provided full block has a higher transaction fee.
-	// In post-merge stage, there is no uncle reward anymore and transaction
-	// fee(apart from the mev revenue) is the only indicator for comparison.
-	if payload.full == nil || r.fees.Cmp(payload.fullFees) > 0 {
+	// generateWork checks liveness against the same payload's parent before
+	// inserting it. A late record must not lose to an earlier zero-fee empty
+	// build, nor may liveness displace a payload that contains transactions.
+	better := payload.full == nil
+	if !better {
+		fees := r.fees.Cmp(payload.fullFees)
+		better = fees > 0 || (fees == 0 && len(payload.full.Transactions()) == 0 &&
+			bluuLivenessSize(r.block) > bluuLivenessSize(payload.full))
+	}
+	if better {
 		payload.full = r.block
 		payload.fullReceipts = r.receipts
 		payload.fullRevertedTxs = r.revertedTxs
@@ -160,6 +166,17 @@ func (payload *Payload) update(r *newPayloadResult, elapsed time.Duration) (resu
 	}
 	payload.cond.Broadcast() // fire signal for notifying full block
 	return
+}
+
+// bluuLivenessSize ranks empty builders' already-verified records. Each vote
+// has the same width, so a longer record refreshes more distinct seats.
+func bluuLivenessSize(block *types.Block) int {
+	if len(block.Transactions()) == 0 && block.BluuRoot() != nil {
+		if records := block.Body().BluuApprovalBundle; len(records) == 1 {
+			return len(records[0])
+		}
+	}
+	return 0
 }
 
 // FullBlockAndReceipts returns the latest built full block together with the
