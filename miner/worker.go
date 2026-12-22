@@ -434,7 +434,7 @@ func (miner *Miner) makeEnv(parent *types.Header, header *types.Header, coinbase
 func (miner *Miner) commitTransaction(ctx context.Context, env *environment, tx *types.Transaction) (err error) {
 	ctx, _, spanEnd := telemetry.StartSpan(ctx, "miner.commitTransaction")
 	defer spanEnd(&err)
-	if env.rules != nil {
+	if env.rules != nil && (env.rules.Dynamic == nil || !env.rules.Dynamic.Bootstrap) {
 		p := miner.chain.BluuProof(tx.Hash())
 		if p == nil || len(env.approvals) >= core.MaxBluuRecords || len(p) > core.MaxBluuBytes-env.approvalBytes || env.size+tx.Size()+uint64(len(p))+8 >= params.MaxBlockSize-maxBlockSizeBufferZone {
 			return errors.New("missing or oversized Bluu certificate")

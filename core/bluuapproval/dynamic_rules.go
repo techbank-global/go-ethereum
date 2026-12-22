@@ -19,11 +19,13 @@ const (
 // signing seats may prove liveness, but only live seats can approve a wallet
 // transaction. The arrays are snapshots, not a connection roster.
 type DynamicApprovalRules struct {
-	domain   HADomain
-	registry common.Address
-	version  uint64
-	live     DynamicRoster
-	admitted [DynamicSeatLimit + 1]common.Address
+	// Bootstrap is selected only from the authenticated execution parent.
+	Bootstrap bool
+	domain    HADomain
+	registry  common.Address
+	version   uint64
+	live      DynamicRoster
+	admitted  [DynamicSeatLimit + 1]common.Address
 }
 
 func NewDynamicApprovalRules(domain HADomain, registry common.Address, version uint64, seats []Seat, parentNumber uint64) (*DynamicApprovalRules, error) {
@@ -115,6 +117,14 @@ func verifyDynamicSignature(addr common.Address, digest common.Hash, sig []byte)
 // must credit them as transaction participation only for a nonempty tx list;
 // liveness-only blocks may refresh a key but must not count towards rewards.
 func (r *DynamicApprovalRules) VerifyBundle(txs, records [][]byte) ([]uint16, error) {
+	if r.Bootstrap {
+		if records == nil || (len(txs) > 0 && len(records) != 0) {
+			return nil, errors.New("bootstrap requires an explicit empty transaction approval bundle")
+		}
+		if len(txs) > 0 {
+			return nil, nil
+		}
+	}
 	if len(txs) == 0 {
 		if len(records) == 0 {
 			return nil, nil

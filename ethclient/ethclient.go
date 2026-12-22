@@ -190,7 +190,7 @@ func (ec *Client) getBlock(ctx context.Context, method string, args ...interface
 	var approvals [][]byte
 	if root := head.BluuApprovalRoot; root != nil {
 		liveness := len(body.Transactions) == 0 && len(body.BluuApprovalBundle) == 1
-		if body.BluuApprovalBundle == nil || (!liveness && len(body.BluuApprovalBundle) != len(body.Transactions)) || len(body.BluuApprovalBundle) > types.MaxBluuRecords {
+		if body.BluuApprovalBundle == nil || (!liveness && len(body.BluuApprovalBundle) != 0 && len(body.BluuApprovalBundle) != len(body.Transactions)) || len(body.BluuApprovalBundle) > types.MaxBluuRecords {
 			return nil, errors.New("invalid Bluu approval count")
 		}
 		approvals = make([][]byte, len(body.BluuApprovalBundle))

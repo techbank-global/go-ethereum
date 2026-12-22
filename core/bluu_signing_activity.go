@@ -53,7 +53,8 @@ func ProcessBluuSigningActivity(chain ChainContext, header *types.Header, body *
 	if err := CheckBluuSigningExecution(config, header, statedb.Witness() != nil); err != nil {
 		return err
 	}
-	input, err := bluuSigningActivityInput(chain, header, body, statedb.Database(), a)
+	var transition bluuTransition
+	input, err := bluuSigningActivityInput(chain, header, body, statedb.Database(), a, &transition)
 	if err != nil {
 		return err
 	}
@@ -90,10 +91,16 @@ func ProcessBluuSigningActivity(chain ChainContext, header *types.Header, body *
 		return errors.New("unexpected Bluu v3 recordSigningActivity return data")
 	}
 	evm.StateDB.Finalise(rules)
+	if transition.pending {
+		if err := transition.apply(chain, header, statedb, evm.StateDB, a); err != nil {
+			return err
+		}
+		evm.StateDB.Finalise(rules)
+	}
 	return nil
 }
 
-func bluuSigningActivityInput(chain ChainContext, header *types.Header, body *types.Body, db state.Database, a *params.BluuApprovalConfig) ([]byte, error) {
+func bluuSigningActivityInput(chain ChainContext, header *types.Header, body *types.Body, db state.Database, a *params.BluuApprovalConfig, transition *bluuTransition) ([]byte, error) {
 	parent := chain.GetHeader(header.ParentHash, header.Number.Uint64()-1)
 	genesis := chain.GetHeaderByNumber(0)
 	if parent == nil || genesis == nil {
@@ -132,6 +139,9 @@ func bluuSigningActivityInput(chain ChainContext, header *types.Header, body *ty
 		return nil, err
 	}
 
+	if rules.Bootstrap {
+		*transition = bluuTransition{true, registry.phase, registry.snapshot, ids, domain}
+	}
 	out, err := registry.staticCall(bluuParticipationRecorderSelector)
 	if err != nil {
 		return nil, fmt.Errorf("Bluu v3 participationRecorder static call: %w", err)
@@ -150,7 +160,7 @@ func bluuSigningActivityInput(chain ChainContext, header *types.Header, body *ty
 	copy(input, bluuRecordSigningActivitySelector)
 	args := input[selectorSize:]
 	args[bluuABIWord-1] = 2 * bluuABIWord
-	if len(raw) != 0 {
+	if len(raw) != 0 && !rules.Bootstrap {
 		args[2*bluuABIWord-1] = 1 // transaction participation; a liveness-only bundle is false
 	}
 	binary.BigEndian.PutUint64(args[headWords*bluuABIWord-8:], uint64(len(ids)))
