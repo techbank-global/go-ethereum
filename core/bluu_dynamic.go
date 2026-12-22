@@ -47,6 +47,9 @@ func (bc *BlockChain) bluuDynamicRules(h *types.Header, a *params.BluuApprovalCo
 }
 
 type bluuParentRegistry struct {
+	bootstrap   bool
+	phase       bluuPhase
+	snapshot    bluuReadiness
 	address     common.Address
 	state       *state.StateDB
 	evm         *vm.EVM
@@ -57,7 +60,7 @@ func newBluuParentRegistry(chain ChainContext, parent *types.Header, statedb *st
 	blockContext := NewEVMBlockContext(parent, chain, &parent.Coinbase)
 	forkRules := chain.Config().Rules(parent.Number, blockContext.Random != nil, parent.Time)
 	precompiles := vm.ActivePrecompiles(forkRules)
-	// The configuration must pin the reviewed, non-proxy registry runtime.
+	// Pin the deployed runtime (proxy, not implementation, for bootstrap).
 	// In particular, an EIP-7702 delegation is not the registry's code.
 	code := statedb.GetCode(a.Registry)
 	if err := statedb.Error(); err != nil {
@@ -72,7 +75,7 @@ func newBluuParentRegistry(chain ChainContext, parent *types.Header, statedb *st
 	// Both the state and EVM block context belong to the exact execution
 	// parent, never the child under construction or the current chain tip.
 	// Discard this StateDB after the read, including STATICCALL's touches.
-	return &bluuParentRegistry{a.Registry, statedb, vm.NewEVM(blockContext, statedb, chain.Config(), vm.Config{}), precompiles}, nil
+	return &bluuParentRegistry{bootstrap: a.HABootstrap(), address: a.Registry, state: statedb, evm: vm.NewEVM(blockContext, statedb, chain.Config(), vm.Config{}), precompiles: precompiles}, nil
 }
 
 func matchBluuRegistryCode(code []byte, expected common.Hash) bool {
@@ -100,7 +103,19 @@ func (r *bluuParentRegistry) rules(domain bluuapproval.HADomain, parentNumber ui
 	if err != nil {
 		return nil, err
 	}
-	return bluuapproval.NewDynamicApprovalRules(domain, r.address, version, seats, parentNumber)
+	rules, err := bluuapproval.NewDynamicApprovalRules(domain, r.address, version, seats, parentNumber)
+	if err != nil || !r.bootstrap {
+		return rules, err
+	}
+	r.phase, err = readBluuPhase(r.state, parentNumber)
+	if err != nil {
+		return nil, err
+	}
+	rules.Bootstrap = !r.phase.enforced()
+	if rules.Bootstrap {
+		r.snapshot, err = r.readiness(version, seats, rules)
+	}
+	return rules, err
 }
 
 // decodeBluuApprovalSeats accepts precisely the canonical ABI for

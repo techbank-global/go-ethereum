@@ -36,7 +36,9 @@ func CheckBluuCarrier(c *params.ChainConfig, b *types.Block) error {
 	}
 	txCount := len(b.Transactions())
 	livenessOnly := c.BluuApproval.HADynamic() && txCount == 0 && len(records) == 1
-	if b.BeaconRoot() == nil || records == nil || (!livenessOnly && len(records) != txCount) || len(records) > MaxBluuRecords {
+	// Stateless checks cannot determine the parent phase. VerifyBundle does.
+	bootstrapEmpty := c.BluuApproval.HABootstrap() && len(records) == 0
+	if b.BeaconRoot() == nil || records == nil || (!bootstrapEmpty && !livenessOnly && len(records) != txCount) || len(records) > MaxBluuRecords {
 		return errors.New("invalid Bluu carrier shape")
 	}
 	if livenessOnly {

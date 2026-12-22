@@ -66,6 +66,7 @@ func TestBluuV3RPCBlockReadBack(t *testing.T) {
 		record []byte
 		ok     bool
 	}{
+		{"bootstrap transaction", txs, nil, true},
 		{"v3 transaction", txs, proof, true},
 		{"v3 liveness", nil, liveness, true},
 		{"fixed ethereum", txs, make([]byte, 198), true},
@@ -75,7 +76,13 @@ func TestBluuV3RPCBlockReadBack(t *testing.T) {
 		{"invalid v3 seat order", txs, append([]byte{0, 0}, proof[2:]...), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			root := types.BluuBundleRoot([][]byte{tc.record})
+			records := [][]byte{}
+			wire := []hexutil.Bytes{}
+			if tc.record != nil {
+				records = append(records, tc.record)
+				wire = append(wire, tc.record)
+			}
+			root := types.BluuBundleRoot(records)
 			header := types.Header{Number: big.NewInt(1), Difficulty: new(big.Int), UncleHash: types.EmptyUncleHash,
 				TxHash: types.DeriveSha(tc.txs, trie.NewStackTrie(nil)), BluuApprovalRoot: &root}
 			enc, err := json.Marshal(header)
@@ -88,7 +95,7 @@ func TestBluuV3RPCBlockReadBack(t *testing.T) {
 			}
 			data["hash"] = header.Hash()
 			data["transactions"] = tc.txs
-			data["bluuApprovalBundle"] = []hexutil.Bytes{tc.record}
+			data["bluuApprovalBundle"] = wire
 			srv := rpc.NewServer()
 			defer srv.Stop()
 			if err := srv.RegisterName("eth", &bluuBodyService{data}); err != nil {
@@ -112,7 +119,7 @@ func TestBluuV3RPCBlockReadBack(t *testing.T) {
 					t.Fatal(err)
 				}
 				got := b.Body().BluuApprovalBundle
-				if b.Hash() != header.Hash() || len(got) != 1 || !bytes.Equal(got[0], tc.record) {
+				if b.Hash() != header.Hash() || got == nil || len(got) != len(records) || (len(got) == 1 && !bytes.Equal(got[0], tc.record)) {
 					t.Fatal("RPC readback changed block identity or approval carrier")
 				}
 			}
